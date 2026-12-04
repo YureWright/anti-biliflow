@@ -24,6 +24,7 @@ import java.util.List;
 public class FeedGuardService extends AccessibilityService {
 
     private static final String[] BILI_PKG = {"tv.danmaku.bili", "tv.danmaku.bilibilihd"};
+    private static final String WECHAT_PKG = "com.tencent.mm";
 
     private static final long POLL_MS = 450L;
     private static final long EVENT_THROTTLE_MS = 300L;
@@ -52,6 +53,8 @@ public class FeedGuardService extends AccessibilityService {
     private long lastFeedSeenAt = 0L;
     /** 连续判定为视频流的帧数，用于过滤单帧误判。 */
     private int feedStreak = 0;
+    /** 当前前台平台：0=不关心，1=B站，2=微信视频号。 */
+    private int curPlatform = 0;
 
     private final Runnable pollTask = new Runnable() {
         @Override
@@ -61,7 +64,10 @@ public class FeedGuardService extends AccessibilityService {
                 tick(System.currentTimeMillis());
             } catch (Throwable ignored) {
             }
-            if (polling) h.postDelayed(this, POLL_MS);
+            // 微信的界面树很大，不在视频流里时降低扫描频率省电
+            long delay = POLL_MS;
+            if (curPlatform == FeedDetector.P_WECHAT && !inFeed) delay = 800L;
+            if (polling) h.postDelayed(this, delay);
         }
     };
 
@@ -127,8 +133,11 @@ public class FeedGuardService extends AccessibilityService {
         CharSequence pn = root.getPackageName();
         String pkg = pn == null ? "" : pn.toString();
 
-        if (!isBili(pkg)) {
-            // 退出 B 站 = 明确离开，立刻清零
+        int platform = platformOf(pkg);
+        curPlatform = platform;
+
+        if (platform == 0) {
+            // 退出 B 站 / 微信，或者微信但没开启视频号监控 = 明确离开，立刻清零
             if (count > 0) reset();
             if (inFeed) {
                 inFeed = false;
@@ -137,19 +146,26 @@ public class FeedGuardService extends AccessibilityService {
             return;
         }
 
-        evaluate(root, now);
+        evaluate(root, now, platform, pkg);
     }
 
-    private void evaluate(AccessibilityNodeInfo root, long now) {
+    /** 判断前台属于哪个受监控的平台。微信要先看开关。 */
+    private int platformOf(String pkg) {
+        for (String p : BILI_PKG) if (p.equals(pkg)) return FeedDetector.P_BILI;
+        if (WECHAT_PKG.equals(pkg) && Cfg.wechatEnabled(this)) return FeedDetector.P_WECHAT;
+        return 0;
+    }
+
+    private void evaluate(AccessibilityNodeInfo root, long now, int platform, String pkg) {
         DisplayMetrics dm = getResources().getDisplayMetrics();
-        FeedDetector.Result r = FeedDetector.evaluate(root, dm.widthPixels, dm.heightPixels, this, now);
+        FeedDetector.Result r = FeedDetector.evaluate(
+                root, dm.widthPixels, dm.heightPixels, this, now, platform);
 
         if (Cfg.diag(this)) {
-            String pkg = root.getPackageName() == null ? "" : root.getPackageName().toString();
             DiagBus.publish(r.debug
                     + "\n\n前台：" + pkg
                     + "\n计数：" + count + " / " + Cfg.threshold(this)
-                    + "\n轮询间隔：" + POLL_MS + "ms");
+                    + "\n轮询：" + POLL_MS + "ms");
         }
 
         // 停手太久 -> 归零（基准必须是「最后一次计数」）
@@ -238,11 +254,6 @@ public class FeedGuardService extends AccessibilityService {
         lastAnchors = null;
         lastFeedSeenAt = 0L;
         feedStreak = 0;
-    }
-
-    private boolean isBili(String pkg) {
-        for (String p : BILI_PKG) if (p.equals(pkg)) return true;
-        return false;
     }
 
     private void vibrate() {

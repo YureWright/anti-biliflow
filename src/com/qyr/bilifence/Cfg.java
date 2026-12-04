@@ -35,6 +35,11 @@ public final class Cfg {
         return sp(c).getBoolean("diag", false);
     }
 
+    /** 是否同时监控微信视频号。默认关闭，避免微信里到处误判。 */
+    public static boolean wechatEnabled(Context c) {
+        return sp(c).getBoolean("wechatEnabled", false);
+    }
+
     public static String excludeWords(Context c) {
         return sp(c).getString("excludeWords", "发个友善的弹幕|说点什么|写评论|善语结善缘|简介|相关推荐");
     }

@@ -6,23 +6,27 @@ import android.view.accessibility.AccessibilityNodeInfo;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * 视频流判定核心。
+ * 视频流判定核心，支持 B 站和微信视频号两套规则。
  *
- * 两层判定：
- * A) 「是不是全屏信息流」—— 用界面控件特征打分（评论区/简介栏出现就一票否决）
- * B) 「有没有换到下一个视频」—— 用「静止锚点集合」比对，弹幕因为一直在移动，
- *    永远进不了锚点集，从物理上被排除。
+ * 两层结构：
+ *   A) 「是不是全屏信息流」—— 控件特征打分 + 硬否决
+ *   B) 「有没有换到下一个视频」—— 静止锚点集合的重叠率
  *
- * 关键点：B 站弹幕是实时滚动的，任何「整页文本哈希」的做法都会被弹幕打爆，
- * 所以锚点必须同时满足：位置两帧完全没动 + 位于标题区或右侧互动栏 + 不是数字。
+ * 弹幕/评论这类实时变化的东西永远不会进锚点，因为锚点要求「两帧坐标完全没动」
+ * 且「位于底部标题区或右侧互动栏」。
  */
 public class FeedDetector {
+
+    public static final int P_BILI = 1;
+    public static final int P_WECHAT = 2;
 
     public static class Result {
         public boolean isFeed = false;
@@ -39,7 +43,8 @@ public class FeedDetector {
     private static final String[] UI_WORDS = {
             "首页", "我的", "动态", "热门", "关注", "点赞", "投币", "收藏", "分享", "充电",
             "评论", "弹幕", "简介", "相关推荐", "上滑", "下滑", "搜索", "发送", "复制",
-            "已关注", "稍后再看", "不感兴趣", "倍速", "自动连播"
+            "已关注", "稍后再看", "不感兴趣", "倍速", "自动连播",
+            "微信", "通讯录", "发现", "我", "返回", "关闭", "更多"
     };
 
     private static final String[] VOLATILE_WORDS = {
@@ -62,17 +67,35 @@ public class FeedDetector {
         }
     }
 
+    // ================= 对外入口 =================
+
     public static Result evaluate(AccessibilityNodeInfo root, int w, int h, Context ctx, long now) {
+        return evaluate(root, w, h, ctx, now, P_BILI);
+    }
+
+    public static Result evaluate(AccessibilityNodeInfo root, int w, int h,
+                                  Context ctx, long now, int platform) {
         Result res = new Result();
         if (root == null || w <= 0 || h <= 0) return res;
 
+        List<It> items = collect(root, platform == P_WECHAT ? 1400 : 2200);
+        res.anchors = anchorsOf(items, w, h, now);
+
+        if (platform == P_WECHAT) evalWechat(res, items, w, h);
+        else evalBili(res, items, w, h, ctx);
+        return res;
+    }
+
+    // ================= 节点收集 =================
+
+    private static List<It> collect(AccessibilityNodeInfo root, int maxNodes) {
         ArrayList<It> items = new ArrayList<>();
         ArrayDeque<AccessibilityNodeInfo> q = new ArrayDeque<>();
         q.add(root);
         int guard = 0;
         Rect rect = new Rect();
 
-        while (!q.isEmpty() && guard < 2200) {
+        while (!q.isEmpty() && guard < maxNodes) {
             AccessibilityNodeInfo n = q.poll();
             if (n == null) continue;
             guard++;
@@ -98,14 +121,51 @@ public class FeedDetector {
                 if (ch != null) q.add(ch);
             }
         }
+        return items;
+    }
 
-        // ---------- A. 页面类型打分 ----------
+    // ================= 静止锚点 =================
+
+    private static List<String> anchorsOf(List<It> items, int w, int h, long now) {
+        boolean comparable = prevAt > 0 && (now - prevAt) <= 1200L;
+        List<String> anchors = new ArrayList<>();
+
+        if (comparable) {
+            for (It it : items) {
+                String tx = it.text;
+                if (tx.length() < 2 || tx.length() > 60) continue;
+                if (!prevKeys.contains(it.key())) continue;      // 位置变过 => 动画元素，丢弃
+
+                boolean inTitleZone = it.t > h * 0.55;                      // 底部标题/UP主区
+                boolean inRailZone = it.l > w * 0.70 && it.t > h * 0.12;    // 右侧互动栏
+                if (!inTitleZone && !inRailZone) continue;
+
+                if (NUMERIC.matcher(tx).matches()) continue;                // 点赞数之类会变
+                if (PROGRESS.matcher(tx).find()) continue;                  // 01:23 / 05:40
+                if (DURATION.matcher(tx).matches()) continue;               // 可能是播放进度，会走秒
+                if (isUiWord(tx)) continue;
+                if (isVolatile(tx)) continue;
+
+                anchors.add(tx);
+            }
+        }
+
+        Set<String> curKeys = new HashSet<>();
+        for (It it : items) curKeys.add(it.key());
+        prevKeys = curKeys;
+        prevAt = now;
+
+        return anchors;
+    }
+
+    // ================= B 站判定 =================
+
+    private static void evalBili(Result res, List<It> items, int w, int h, Context ctx) {
         boolean commentBox = false, tabIntro = false, tabRelated = false;
         boolean navHome = false, navMine = false;
         boolean follow = false, duration = false, longTitle = false;
         boolean like = false, coin = false, fav = false, share = false;
         boolean forceHit = false, excludeHit = false;
-        /** 一屏内的时长标签个数：全屏信息流只有 1 个，列表页一屏有 2 个以上。 */
         int durationCount = 0;
 
         String[] exclude = Cfg.split(Cfg.excludeWords(ctx));
@@ -139,38 +199,7 @@ public class FeedDetector {
             if (s.length() >= 12 && it.t > h * 0.52) longTitle = true;
         }
 
-        // ---------- A2. 底部导航栏结构检测（一票否决） ----------
-        // 全屏信息流必须隐藏底部导航，否则会挡住画面。所以底部出现「一排均匀分布的短标签」
-        // 就一定是普通页面（首页/动态/我的等列表页）。
-        // 用结构而不是文案来判断，这样 B 站改文案也不失效。
-        boolean bottomNav = false;
-        java.util.HashMap<Integer, java.util.List<It>> rows = new java.util.HashMap<>();
-        for (It it : items) {
-            if (it.t < h * 0.85) continue;
-            String s = it.text;
-            if (s.length() < 1 || s.length() > 4) continue;
-            if (NUMERIC.matcher(s).matches()) continue;
-            if (DURATION.matcher(s).matches()) continue;
-            Integer row = it.t / 60;
-            java.util.List<It> list = rows.get(row);
-            if (list == null) {
-                list = new ArrayList<>();
-                rows.put(row, list);
-            }
-            list.add(it);
-        }
-        for (java.util.List<It> r : rows.values()) {
-            if (r.size() < 3) continue;
-            int minL = Integer.MAX_VALUE, maxR = Integer.MIN_VALUE;
-            for (It it : r) {
-                if (it.l < minL) minL = it.l;
-                if (it.r > maxR) maxR = it.r;
-            }
-            if (maxR - minL > w * 0.6) {     // 横跨大半个屏幕 = 导航栏
-                bottomNav = true;
-                break;
-            }
-        }
+        boolean bottomNav = hasBottomBar(items, w, h);
 
         int cat = 0;
         if (like) cat++;
@@ -194,7 +223,6 @@ public class FeedDetector {
 
         res.score = s;
 
-        // 硬否决：任意一条命中，一律不算视频流
         boolean veto =
                 commentBox                     // 有评论输入框 => 播放页
                         || (tabIntro && tabRelated)   // 有简介+相关推荐 => 播放页
@@ -204,43 +232,8 @@ public class FeedDetector {
 
         res.isFeed = (s >= 3) && !veto;
 
-        // ---------- B. 静止锚点 ----------
-        // 只有和上一帧位置完全一致的元素才是「锚点」，弹幕因为在滚，永远不满足。
-        boolean comparable = prevAt > 0 && (now - prevAt) <= 1200L;
-        boolean sameWindow = true;
-
-        List<String> anchors = new ArrayList<>();
-        if (comparable) {
-            for (It it : items) {
-                String tx = it.text;
-                if (tx.length() < 2 || tx.length() > 60) continue;
-                if (!prevKeys.contains(it.key())) continue;      // 位置变过 => 动画元素，丢弃
-
-                boolean inTitleZone = it.t > h * 0.55;                      // 底部标题/UP主区
-                boolean inRailZone = it.l > w * 0.70 && it.t > h * 0.12;    // 右侧互动栏
-                if (!inTitleZone && !inRailZone) continue;
-
-                if (NUMERIC.matcher(tx).matches()) continue;                // 点赞数之类会变
-                if (PROGRESS.matcher(tx).find()) continue;                  // 01:23 / 05:40
-                if (DURATION.matcher(tx).matches()) continue;               // 可能是播放进度，会走秒
-                if (isUiWord(tx)) continue;
-                if (isVolatile(tx)) continue;
-
-                anchors.add(tx);
-            }
-        }
-
-        // 更新快照（整体替换引用，零拷贝）
-        Set<String> curKeys = new HashSet<>();
-        for (It it : items) curKeys.add(it.key());
-        prevKeys = curKeys;
-        prevAt = now;
-
-        res.anchors = anchors;
-
-        // ---------- 诊断文本 ----------
         StringBuilder sb = new StringBuilder();
-        sb.append("判定：").append(res.isFeed ? "▶ 视频流（计入）" : "— 非视频流（不计数)");
+        sb.append("【B站】判定：").append(res.isFeed ? "▶ 视频流（计入）" : "— 非视频流（不计数)");
         sb.append("\n分数=").append(s)
                 .append("   互动栏=").append(cat)
                 .append("  关注=").append(follow ? 1 : 0)
@@ -259,7 +252,109 @@ public class FeedDetector {
             if (bottomNav) sb.append("底部有导航栏 ");
             if (durationCount >= 2) sb.append("一屏多个时长(").append(durationCount).append(") ");
         }
-        sb.append("\n\n静止锚点（" ).append(anchors.size()).append(" 个，弹幕不会出现在这里）：\n");
+        sb.append(anchorText(res.anchors));
+        res.debug = sb.toString();
+    }
+
+    // ================= 微信视频号判定 =================
+
+    /**
+     * 视频号和 B 站布局不同，不能套同一套规则：
+     *  - 视频号信息流底部自带「写下你的评论」输入框，若沿用「有评论框就否决」，永远识别不到
+     *  - 视频号没有弹幕，屏幕中部是纯视频画面，几乎没有文本节点
+     *  - 微信主界面有底部 Tab（微信/通讯录/发现/我），视频号全屏后消失
+     *
+     * 所以改用：中部是否「空」+ 右侧是否有互动数 + 底部是否有文案。
+     */
+    private static void evalWechat(Result res, List<It> items, int w, int h) {
+        boolean bottomTab = hasBottomBar(items, w, h);
+
+        int midText = 0;      // 屏幕中部（视频画面区）的文本数
+        int rightText = 0;    // 右侧竖排互动区的文本数
+        boolean bottomCaption = false;  // 底部文案
+        boolean hasEdit = false;        // 有没有输入框（视频号信息流也有，所以不作为否决）
+
+        for (It it : items) {
+            String s = it.text.length() > 0 ? it.text : it.desc;
+            if (s.length() == 0) continue;
+            if (it.cls.contains("EditText")) hasEdit = true;
+
+            // 中部视频区：只要左/中间出现成片文字，说明是列表或评论区，不是视频画面
+            if (it.t > h * 0.22 && it.b < h * 0.62 && it.l < w * 0.75) {
+                if (!isUiWord(it.text)) midText++;
+            }
+            // 右侧互动栏
+            if (it.l > w * 0.72 && it.t > h * 0.25 && it.t < h * 0.88) {
+                if (!isUiWord(it.text)) rightText++;
+            }
+            // 底部文案（账号名 + 描述），放得比较低
+            if (it.t > h * 0.60 && s.length() >= 6 && !isVolatile(s)) {
+                bottomCaption = true;
+            }
+        }
+
+        boolean videoCanvas = midText <= 2;   // 中部基本没字 => 是视频画面
+
+        int s = 0;
+        if (videoCanvas) s += 3;
+        if (rightText >= 2) s += 2;
+        if (bottomCaption) s += 1;
+
+        res.score = s;
+
+        // 微信主界面（有底部 Tab）一律否决
+        boolean veto = bottomTab;
+
+        res.isFeed = (s >= 4) && !veto && videoCanvas;
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("【微信视频号】判定：").append(res.isFeed ? "▶ 视频流（计入）" : "— 非视频流（不计数)");
+        sb.append("\n分数=").append(s)
+                .append("   中部空(视频画面)=").append(videoCanvas ? 1 : 0)
+                .append("   右侧互动=").append(rightText)
+                .append("   底部文案=").append(bottomCaption ? 1 : 0);
+        sb.append("\n底部Tab(微信主界面)=").append(bottomTab ? "有 → 否决" : "无")
+                .append("   中部文本数=").append(midText)
+                .append("   有输入框=").append(hasEdit ? 1 : 0);
+        sb.append(anchorText(res.anchors));
+        sb.append("\n提示：若一直显示「非视频流」，把这段截图发我。");
+        res.debug = sb.toString();
+    }
+
+    // ================= 共用工具 =================
+
+    /** 底部是否有「一排均匀分布、横跨大半个屏幕的短标签」——即 App 的底部导航栏。 */
+    private static boolean hasBottomBar(List<It> items, int w, int h) {
+        Map<Integer, List<It>> rows = new HashMap<>();
+        for (It it : items) {
+            if (it.t < h * 0.85) continue;
+            String s = it.text;
+            if (s.length() < 1 || s.length() > 4) continue;
+            if (NUMERIC.matcher(s).matches()) continue;
+            if (DURATION.matcher(s).matches()) continue;
+            Integer row = it.t / 60;
+            List<It> list = rows.get(row);
+            if (list == null) {
+                list = new ArrayList<>();
+                rows.put(row, list);
+            }
+            list.add(it);
+        }
+        for (List<It> r : rows.values()) {
+            if (r.size() < 3) continue;
+            int minL = Integer.MAX_VALUE, maxR = Integer.MIN_VALUE;
+            for (It it : r) {
+                if (it.l < minL) minL = it.l;
+                if (it.r > maxR) maxR = it.r;
+            }
+            if (maxR - minL > w * 0.6) return true;
+        }
+        return false;
+    }
+
+    private static String anchorText(List<String> anchors) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("\n\n静止锚点（").append(anchors.size()).append(" 个，弹幕不会出现在这里）：\n");
         int k = 0;
         for (String a : anchors) {
             if (k++ >= 6) {
@@ -269,9 +364,7 @@ public class FeedDetector {
             sb.append("  · ").append(a.length() > 22 ? a.substring(0, 22) + "…" : a).append('\n');
         }
         if (anchors.isEmpty()) sb.append("  （本帧无锚点：可能正好在上滑动画中）\n");
-
-        res.debug = sb.toString();
-        return res;
+        return sb.toString();
     }
 
     private static boolean isUiWord(String s) {
