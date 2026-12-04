@@ -3,11 +3,10 @@ import java.util.List;
 
 /**
  * 微信视频号判定的离线验证（v1.6）。
- * 复刻 FeedDetector.evalWechat 的算法与常量，不依赖 Android 类，纯 JVM 运行。
+ * 用例 A 完全按用户提供的真机截图（841x1860）等比换算到 1080x2340 构造。
  *
  * 编译运行：
- *   javac -d out test/WxSim.java
- *   java -cp out WxSim
+ *   javac -encoding UTF-8 WxSim.java && java WxSim
  */
 public class WxSim {
 
@@ -18,12 +17,12 @@ public class WxSim {
         String text;
         int l, t, r, b;
 
-        N(String text, int l, int t, int w, int h) {
+        N(String text, double xp, double yp, int wid) {
             this.text = text;
-            this.l = l;
-            this.t = t;
-            this.r = l + w;
-            this.b = t + h;
+            this.l = (int) (xp * W);
+            this.t = (int) (yp * H);
+            this.r = this.l + wid;
+            this.b = this.t + 56;
         }
     }
 
@@ -48,14 +47,18 @@ public class WxSim {
         return false;
     }
 
-    /** 复刻 hasBottomBar。 */
+    static boolean isNumeric(String s) {
+        return s.matches("^[\\d.,]+\\s*[万亿wW]?$");
+    }
+
+    /** 复刻 hasBottomBar */
     static boolean hasBottomBar(List<N> items) {
         java.util.Map<Integer, List<N>> rows = new java.util.HashMap<>();
         for (N it : items) {
             if (it.t < H * 0.85) continue;
             String s = it.text;
             if (s.length() < 1 || s.length() > 4) continue;
-            if (s.matches("^[\\d.,]+\\s*[万亿wW]?$")) continue;
+            if (isNumeric(s)) continue;
             if (s.matches("^\\d{1,2}:\\d{2}(:\\d{2})?$")) continue;
             Integer row = it.t / 60;
             List<N> list = rows.get(row);
@@ -80,111 +83,144 @@ public class WxSim {
     static boolean evaluate(List<N> items, String name) {
         boolean bottomTab = hasBottomBar(items);
 
-        int midText = 0, rightText = 0;
-        boolean bottomCaption = false, hasEdit = false;
+        int midText = 0, numCount = 0;
+        int numMinX = Integer.MAX_VALUE, numMaxX = Integer.MIN_VALUE;
+        boolean caption = false, followBtn = false, topTab = false, musicCard = false, hasEdit = false;
 
         for (N it : items) {
             String s = it.text;
             if (s.length() == 0) continue;
             if (s.contains(":input:")) hasEdit = true;
 
-            if (it.t > H * 0.22 && it.b < H * 0.62 && it.l < W * 0.75) {
+            if (it.t > H * 0.20 && it.b < H * 0.66 && it.l < W * 0.75) {
                 if (!isUiWord(it.text)) midText++;
             }
-            if (it.l > W * 0.72 && it.t > H * 0.25 && it.t < H * 0.88) {
-                if (!isUiWord(it.text)) rightText++;
+            if (it.t < H * 0.16 && (s.equals("推荐") || s.equals("朋友") || s.equals("关注"))) {
+                topTab = true;
             }
-            if (it.t > H * 0.60 && s.length() >= 6 && !isVolatile(s)) {
-                bottomCaption = true;
+            if (it.t > H * 0.70) {
+                if (s.length() >= 6 && !isVolatile(s)) caption = true;
+                if (s.contains("关注") && s.length() <= 5) followBtn = true;
+                if (s.contains("听全曲")) musicCard = true;
+                if (isNumeric(it.text) && it.text.length() <= 8) {
+                    numCount++;
+                    if (it.l < numMinX) numMinX = it.l;
+                    if (it.r > numMaxX) numMaxX = it.r;
+                }
             }
         }
 
+        boolean numberRow = numCount >= 2 && (numMaxX - numMinX) > W * 0.22;
         boolean videoCanvas = midText <= 2;
+
         int s = 0;
         if (videoCanvas) s += 3;
-        if (rightText >= 2) s += 2;
-        if (bottomCaption) s += 1;
+        if (numberRow) s += 2;
+        if (followBtn) s += 2;
+        if (topTab) s += 1;
+        if (caption || musicCard) s += 1;
 
         boolean veto = bottomTab;
-        boolean isFeed = (s >= 4) && !veto && videoCanvas;
+        boolean isFeed = (s >= 5) && !veto && videoCanvas;
 
         System.out.println("── " + name);
         System.out.println("   分数=" + s
-                + "  中部文本=" + midText + "(空=" + (videoCanvas ? 1 : 0) + ")"
-                + "  右侧=" + rightText
-                + "  底部文案=" + (bottomCaption ? 1 : 0)
-                + "  底部Tab=" + (bottomTab ? 1 : 0)
-                + "  输入框=" + (hasEdit ? 1 : 0));
-        System.out.println("   => " + (isFeed ? "判定为视频流（计入，可能锁机）" : "非视频流（不计数）"));
+                + "  中部空=" + (videoCanvas ? 1 : 0) + "(文本" + midText + ")"
+                + "  底部数字=" + numCount + (numberRow ? "(成排)" : "")
+                + "  +关注=" + (followBtn ? 1 : 0)
+                + "  顶部Tab=" + (topTab ? 1 : 0)
+                + "  文案=" + (caption ? 1 : 0)
+                + "  底部Tab=" + (bottomTab ? 1 : 0));
+        System.out.println("   => " + (isFeed ? "判定为视频流（计入）" : "非视频流（不计数）"));
         return isFeed;
     }
 
     public static void main(String[] a) {
         int pass = 0, total = 0;
 
-        // ---- A. 视频号信息流：中部是视频画面，右侧互动数，底部文案
+        // ---- A. 真机截图等比还原：视频号「推荐」信息流
+        // 顶部 Tab 0.075 / 视频画面中部无文本 / 底部音乐卡 0.855 / 话题 0.906 / 账号行 0.962
         List<N> feed = new ArrayList<>();
-        feed.add(new N("1.2万", 940, 1180, 110, 60));
-        feed.add(new N("3287", 940, 1380, 110, 60));
-        feed.add(new N("164", 940, 1560, 110, 60));
-        feed.add(new N("某某日报", 70, 1560, 300, 56));
-        feed.add(new N("这是今天最重要的一条消息，看完记得转给家里人", 70, 1640, 800, 60));
+        feed.add(new N("关注", 0.25, 0.075, 90));
+        feed.add(new N("朋友", 0.45, 0.075, 90));
+        feed.add(new N("推荐", 0.65, 0.075, 90));
+        feed.add(new N("弹", 0.95, 0.828, 40));
+        feed.add(new N("♪ 傻子的约定 · 听全曲 >", 0.42, 0.853, 420));
+        feed.add(new N("#解压视频#小游戏", 0.05, 0.906, 330));
+        feed.add(new N("是小喵星人", 0.14, 0.962, 200));
+        feed.add(new N("+关注", 0.40, 0.962, 120));
+        feed.add(new N("2931", 0.52, 0.966, 90));
+        feed.add(new N("1350", 0.63, 0.966, 90));
+        feed.add(new N("2052", 0.73, 0.966, 90));
+        feed.add(new N("102", 0.83, 0.966, 60));
         total++;
-        if (evaluate(feed, "A 微信视频号信息流")) pass++;
+        if (evaluate(feed, "A 视频号信息流（真机截图还原）")) pass++;
+
+        // ---- A2. 同上，但微信没把数字节点暴露出来（无障碍只给了文案和 Tab）
+        List<N> feed2 = new ArrayList<>();
+        feed2.add(new N("推荐", 0.65, 0.075, 90));
+        feed2.add(new N("朋友", 0.45, 0.075, 90));
+        feed2.add(new N("#解压视频#小游戏", 0.05, 0.906, 330));
+        feed2.add(new N("是小喵星人", 0.14, 0.962, 200));
+        feed2.add(new N("+关注", 0.40, 0.962, 120));
+        total++;
+        if (evaluate(feed2, "A2 视频号（数字读不到）")) pass++;
 
         // ---- B. 微信聊天列表：满是文字 + 底部四个 Tab
         List<N> chat = new ArrayList<>();
-        chat.add(new N("张三", 90, 800, 120, 50));
-        chat.add(new N("晚上一起吃饭吗", 90, 860, 380, 50));
-        chat.add(new N("李四", 90, 1100, 120, 50));
-        chat.add(new N("收到，明天见", 90, 1160, 380, 50));
-        chat.add(new N("王五", 90, 1400, 120, 50));
-        chat.add(new N("文件已发你邮箱了", 90, 1460, 420, 50));
-        chat.add(new N("微信", 60, 2200, 90, 60));
-        chat.add(new N("通讯录", 330, 2200, 120, 60));
-        chat.add(new N("发现", 610, 2200, 80, 60));
-        chat.add(new N("我", 900, 2200, 50, 60));
+        chat.add(new N("张三", 0.08, 0.34, 120));
+        chat.add(new N("晚上一起吃饭吗", 0.08, 0.37, 380));
+        chat.add(new N("李四", 0.08, 0.47, 120));
+        chat.add(new N("收到，明天见", 0.08, 0.50, 380));
+        chat.add(new N("王五", 0.08, 0.60, 120));
+        chat.add(new N("文件已发你邮箱了", 0.08, 0.63, 420));
+        chat.add(new N("微信", 0.06, 0.96, 90));
+        chat.add(new N("通讯录", 0.30, 0.96, 120));
+        chat.add(new N("发现", 0.56, 0.96, 80));
+        chat.add(new N("我", 0.83, 0.96, 50));
         total++;
         if (!evaluate(chat, "B 微信聊天列表")) pass++;
 
-        // ---- C. 微信「发现」页：列表 + 底部 Tab
+        // ---- C. 微信「发现」页
         List<N> discover = new ArrayList<>();
-        discover.add(new N("朋友圈", 90, 700, 200, 55));
-        discover.add(new N("视频号", 90, 900, 200, 55));
-        discover.add(new N("扫一扫", 90, 1100, 200, 55));
-        discover.add(new N("搜一搜", 90, 1300, 200, 55));
-        discover.add(new N("小程序", 90, 1500, 200, 55));
-        discover.add(new N("微信", 60, 2200, 90, 60));
-        discover.add(new N("通讯录", 330, 2200, 120, 60));
-        discover.add(new N("发现", 610, 2200, 80, 60));
-        discover.add(new N("我", 900, 2200, 50, 60));
+        discover.add(new N("朋友圈", 0.08, 0.30, 200));
+        discover.add(new N("视频号", 0.08, 0.39, 200));
+        discover.add(new N("扫一扫", 0.08, 0.48, 200));
+        discover.add(new N("搜一搜", 0.08, 0.56, 200));
+        discover.add(new N("小程序", 0.08, 0.64, 200));
+        discover.add(new N("微信", 0.06, 0.96, 90));
+        discover.add(new N("通讯录", 0.30, 0.96, 120));
+        discover.add(new N("发现", 0.56, 0.96, 80));
+        discover.add(new N("我", 0.83, 0.96, 50));
         total++;
         if (!evaluate(discover, "C 微信发现页")) pass++;
 
-        // ---- D. 视频号里点开评论：下半屏被评论面板占据
+        // ---- D. 视频号里点开评论：下半屏被评论面板占据，顶部 Tab 消失
         List<N> cmt = new ArrayList<>();
-        cmt.add(new N("1.2万", 940, 900, 110, 60));
-        cmt.add(new N("共 3287 条评论", 70, 1150, 500, 56));
-        cmt.add(new N("用户A：这个真的太离谱了哈哈哈", 70, 1260, 850, 56));
-        cmt.add(new N("用户B：我也遇到过一模一样的情况", 70, 1380, 850, 56));
-        cmt.add(new N("用户C：求个链接谢谢", 70, 1500, 850, 56));
-        cmt.add(new N("某某日报", 70, 1750, 300, 56));
+        cmt.add(new N("共 3287 条评论", 0.05, 0.42, 500));
+        cmt.add(new N("用户A：这个真的太离谱了哈哈哈", 0.05, 0.48, 850));
+        cmt.add(new N("用户B：我也遇到过一模一样的情况", 0.05, 0.53, 850));
+        cmt.add(new N("用户C：求个链接谢谢", 0.05, 0.58, 850));
+        cmt.add(new N("是小喵星人", 0.14, 0.962, 200));
+        cmt.add(new N("2931", 0.52, 0.966, 90));
+        cmt.add(new N("1350", 0.63, 0.966, 90));
         total++;
         if (!evaluate(cmt, "D 视频号评论面板")) pass++;
 
-        // ---- E. 微信图片查看器（全屏看图）：中部没字但也没有互动数
+        // ---- E. 微信全屏看图：中部空但没有互动数字和关注按钮
         List<N> img = new ArrayList<>();
-        img.add(new N("编辑", 60, 2200, 90, 50));
-        img.add(new N("分享", 900, 2200, 90, 50));
+        img.add(new N("编辑", 0.06, 0.96, 90));
+        img.add(new N("分享", 0.83, 0.96, 90));
         total++;
         if (!evaluate(img, "E 微信全屏看图")) pass++;
 
-        // ---- F. 视频号，但右栏读不到数字（无障碍被微信屏蔽）——靠中部空 + 底部文案
-        List<N> feed2 = new ArrayList<>();
-        feed2.add(new N("某某日报", 70, 1560, 300, 56));
-        feed2.add(new N("这是今天最重要的一条消息，看完记得转给家里人", 70, 1640, 800, 60));
+        // ---- F. 微信朋友圈某条详情（全屏图文）
+        List<N> moments = new ArrayList<>();
+        moments.add(new N("张三", 0.08, 0.14, 120));
+        moments.add(new N("今天天气真好，出来走走", 0.08, 0.18, 600));
+        moments.add(new N("2 小时前", 0.08, 0.24, 200));
         total++;
-        if (evaluate(feed2, "F 视频号（右栏读不到）")) pass++;
+        if (!evaluate(moments, "F 朋友圈详情")) pass++;
 
         System.out.println();
         System.out.println("通过 " + pass + "/" + total);

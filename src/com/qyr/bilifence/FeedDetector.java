@@ -259,60 +259,84 @@ public class FeedDetector {
     // ================= 微信视频号判定 =================
 
     /**
-     * 视频号和 B 站布局不同，不能套同一套规则：
-     *  - 视频号信息流底部自带「写下你的评论」输入框，若沿用「有评论框就否决」，永远识别不到
-     *  - 视频号没有弹幕，屏幕中部是纯视频画面，几乎没有文本节点
-     *  - 微信主界面有底部 Tab（微信/通讯录/发现/我），视频号全屏后消失
+     * 视频号判定（按真机截图校准）。
      *
-     * 所以改用：中部是否「空」+ 右侧是否有互动数 + 底部是否有文案。
+     * 真实布局（截图 841x1860）：
+     *   顶部 y≈0.07~0.10： 「关注」「朋友」「推荐」三个 Tab
+     *   中部 y≈0.12~0.82： 视频画面（视频里的字是像素，读不到节点树，所以这里基本没文本）
+     *   底部 y≈0.83~0.87： 「弹」字幕开关、音乐卡片「♪ 傻子的约定 · 听全曲 >」
+     *   底部 y≈0.90：      话题文案「#解压视频#小游戏」
+     *   底部 y≈0.96：      头像 + 账号名 + 「+关注」 + 点赞/转发/收藏/评论 四个横排数字
+     *
+     * 注意：和 B 站完全不同 —— 视频号的互动数在**底部横排**（B 站是右侧竖排），
+     * 而且底部自带评论输入框，所以 B 站那套「有输入框就否决」在这里绝对不能沿用。
      */
     private static void evalWechat(Result res, List<It> items, int w, int h) {
         boolean bottomTab = hasBottomBar(items, w, h);
 
-        int midText = 0;      // 屏幕中部（视频画面区）的文本数
-        int rightText = 0;    // 右侧竖排互动区的文本数
-        boolean bottomCaption = false;  // 底部文案
-        boolean hasEdit = false;        // 有没有输入框（视频号信息流也有，所以不作为否决）
+        int midText = 0;              // 中部视频画面区的文本数（视频里的字读不到，所以应该 ≈0）
+        boolean caption = false;      // 底部话题/文案
+        boolean followBtn = false;    // 「+关注」
+        boolean topTab = false;       // 顶部「推荐 / 朋友 / 关注」
+        boolean musicCard = false;    // 「听全曲」
+        int numCount = 0;             // 底部横排的互动数字
+        int numMinX = Integer.MAX_VALUE, numMaxX = Integer.MIN_VALUE;
+        boolean hasEdit = false;
 
         for (It it : items) {
             String s = it.text.length() > 0 ? it.text : it.desc;
             if (s.length() == 0) continue;
             if (it.cls.contains("EditText")) hasEdit = true;
 
-            // 中部视频区：只要左/中间出现成片文字，说明是列表或评论区，不是视频画面
-            if (it.t > h * 0.22 && it.b < h * 0.62 && it.l < w * 0.75) {
+            // ---- 中部视频画面区：这一带出现成片文字，就是列表/评论区，不是视频
+            if (it.t > h * 0.20 && it.b < h * 0.66 && it.l < w * 0.75) {
                 if (!isUiWord(it.text)) midText++;
             }
-            // 右侧互动栏
-            if (it.l > w * 0.72 && it.t > h * 0.25 && it.t < h * 0.88) {
-                if (!isUiWord(it.text)) rightText++;
+
+            // ---- 顶部 Tab（视频号独有，微信其他页面没有这个组合）
+            if (it.t < h * 0.16 && (s.equals("推荐") || s.equals("朋友") || s.equals("关注"))) {
+                topTab = true;
             }
-            // 底部文案（账号名 + 描述），放得比较低
-            if (it.t > h * 0.60 && s.length() >= 6 && !isVolatile(s)) {
-                bottomCaption = true;
+
+            // ---- 底部区（文案、关注按钮、互动数字都在这）
+            if (it.t > h * 0.70) {
+                if (s.length() >= 6 && !isVolatile(s)) caption = true;
+                if (s.contains("关注") && s.length() <= 5) followBtn = true;
+                if (s.contains("听全曲")) musicCard = true;
+                if (NUMERIC.matcher(it.text).matches() && it.text.length() <= 8) {
+                    numCount++;
+                    if (it.l < numMinX) numMinX = it.l;
+                    if (it.r > numMaxX) numMaxX = it.r;
+                }
             }
         }
 
+        boolean numberRow = numCount >= 2 && (numMaxX - numMinX) > w * 0.22;
         boolean videoCanvas = midText <= 2;   // 中部基本没字 => 是视频画面
 
         int s = 0;
         if (videoCanvas) s += 3;
-        if (rightText >= 2) s += 2;
-        if (bottomCaption) s += 1;
+        if (numberRow) s += 2;
+        if (followBtn) s += 2;
+        if (topTab) s += 1;
+        if (caption || musicCard) s += 1;
 
         res.score = s;
 
         // 微信主界面（有底部 Tab）一律否决
         boolean veto = bottomTab;
 
-        res.isFeed = (s >= 4) && !veto && videoCanvas;
+        // 中部必须是视频画面，这是必要条件：评论区/聊天列表中部一定有字
+        res.isFeed = (s >= 5) && !veto && videoCanvas;
 
         StringBuilder sb = new StringBuilder();
         sb.append("【微信视频号】判定：").append(res.isFeed ? "▶ 视频流（计入）" : "— 非视频流（不计数)");
         sb.append("\n分数=").append(s)
-                .append("   中部空(视频画面)=").append(videoCanvas ? 1 : 0)
-                .append("   右侧互动=").append(rightText)
-                .append("   底部文案=").append(bottomCaption ? 1 : 0);
+                .append("   中部空=").append(videoCanvas ? 1 : 0)
+                .append("  底部数字=").append(numCount).append(numberRow ? "(成排)" : "")
+                .append("  +关注=").append(followBtn ? 1 : 0)
+                .append("  顶部Tab=").append(topTab ? 1 : 0)
+                .append("  文案=").append(caption ? 1 : 0);
         sb.append("\n底部Tab(微信主界面)=").append(bottomTab ? "有 → 否决" : "无")
                 .append("   中部文本数=").append(midText)
                 .append("   有输入框=").append(hasEdit ? 1 : 0);
