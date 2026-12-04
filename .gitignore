@@ -1,0 +1,14 @@
+# 构建产物
+build/
+*.apk.idsig
+*.class
+
+# 签名密钥（绝不提交）
+*.keystore
+*.jks
+
+# IDE / 系统
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
