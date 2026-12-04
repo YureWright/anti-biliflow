@@ -43,7 +43,7 @@ public class FeedDetector {
     };
 
     private static final String[] VOLATILE_WORDS = {
-            "正在看", "人看", "人在看", "热度", "在线", "加载中", "网络"
+            "正在看", "人看", "人在看", "热度", "在线", "加载中", "网络", "播放", "弹幕数"
     };
 
     /** 上一帧的「文本@坐标」快照，用于剔除动画元素。 */
@@ -221,7 +221,8 @@ public class FeedDetector {
                 if (!inTitleZone && !inRailZone) continue;
 
                 if (NUMERIC.matcher(tx).matches()) continue;                // 点赞数之类会变
-                if (PROGRESS.matcher(tx).find()) continue;
+                if (PROGRESS.matcher(tx).find()) continue;                  // 01:23 / 05:40
+                if (DURATION.matcher(tx).matches()) continue;               // 可能是播放进度，会走秒
                 if (isUiWord(tx)) continue;
                 if (isVolatile(tx)) continue;
 
@@ -283,15 +284,26 @@ public class FeedDetector {
         return false;
     }
 
-    /** 两个锚点集合的 Jaccard 相似度。 */
-    public static double similarity(List<String> a, List<String> b) {
+    /**
+     * 两个锚点集合的「重叠率」= 交集 ÷ 较小集合的大小。
+     *
+     * 刻意不用 Jaccard（交集÷并集）：同一个视频停在那一屏时，弹幕会不断出现并
+     * 被当成静止锚点加进集合，并集越来越大，Jaccard 会被稀释到阈值以下，
+     * 表现为「手没动却被算划了一个」。除以较小集合就没这个问题。
+     */
+    public static double overlap(List<String> a, List<String> b) {
         if (a == null || b == null) return 0.0;
         Set<String> sa = new HashSet<>(a);
         Set<String> sb = new HashSet<>(b);
         if (sa.isEmpty() || sb.isEmpty()) return 0.0;
         int inter = 0;
         for (String x : sb) if (sa.contains(x)) inter++;
-        int union = sa.size() + sb.size() - inter;
-        return union == 0 ? 0.0 : (double) inter / union;
+        int min = Math.min(sa.size(), sb.size());
+        return min == 0 ? 0.0 : (double) inter / min;
+    }
+
+    /** 兼容旧调用名。 */
+    public static double similarity(List<String> a, List<String> b) {
+        return overlap(a, b);
     }
 }

@@ -27,7 +27,8 @@ public class FeedGuardService extends AccessibilityService {
 
     private static final long POLL_MS = 450L;
     private static final long EVENT_THROTTLE_MS = 300L;
-    private static final double SWITCH_SIM = 0.5;
+    /** 锚点重叠率低于这个值，才认定换了视频。 */
+    private static final double SWITCH_OVERLAP = 0.5;
     private static final int MIN_ANCHORS = 2;
 
     /** 离开视频流后多久确认「真离开」。用于过滤页面切换时的一两帧误判。 */
@@ -206,7 +207,12 @@ public class FeedGuardService extends AccessibilityService {
         if (now - enterFeedAt < 900L) return;
         if (now - lastCountAt < 1100L) return;
 
-        if (FeedDetector.similarity(lastAnchors, r.anchors) >= SWITCH_SIM) return;
+        double ov = FeedDetector.overlap(lastAnchors, r.anchors);
+        if (ov >= SWITCH_OVERLAP) {
+            // 还是同一个视频：同步一次锚点，避免集合滞后漂移造成后面误判
+            lastAnchors = r.anchors;
+            return;
+        }
 
         lastAnchors = r.anchors;
         lastCountAt = now;
