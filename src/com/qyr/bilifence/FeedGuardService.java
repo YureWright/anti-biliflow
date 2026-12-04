@@ -166,6 +166,14 @@ public class FeedGuardService extends AccessibilityService {
                     + "\n\n前台：" + pkg
                     + "\n计数：" + count + " / " + Cfg.threshold(this)
                     + "\n轮询：" + POLL_MS + "ms");
+        } else {
+            // 不开诊断开关也留一条精简判据：出问题时用户只要回到 App 就能看到
+            // 「是视频流吗 / 多少分 / 有几个锚点」，足以定位是哪一步没走通。
+            DiagBus.publish((r.isFeed ? "▶ 视频流" : "— 非视频流")
+                    + " · " + r.score + " 分 · 锚点 " + r.anchors.size() + " 个"
+                    + "\n前台：" + pkg
+                    + "\n计数：" + count + " / " + Cfg.threshold(this)
+                    + "\n（想看逐项判据：打开下面的「实时判定」开关）");
         }
 
         // 停手太久 -> 归零（基准必须是「最后一次计数」）
@@ -209,7 +217,8 @@ public class FeedGuardService extends AccessibilityService {
             lastAnchors = r.anchors;
             if (count == 0) {
                 Cfg.bumpEnter(this);
-                Banner.show(this, "已进入 B 站视频流，请做正事", 3200L);
+                String where = curPlatform == FeedDetector.P_WECHAT ? "微信视频号" : "B 站视频流";
+                Banner.show(this, "已进入 " + where + "，请做正事", 3200L);
                 vibrate();
             }
             return;

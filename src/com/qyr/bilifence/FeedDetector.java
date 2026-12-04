@@ -40,11 +40,20 @@ public class FeedDetector {
     private static final Pattern NUMERIC = Pattern.compile("^[\\d.,]+\\s*[万亿wW]?$");
     private static final Pattern PROGRESS = Pattern.compile("\\d{1,2}:\\d{2}\\s*/\\s*\\d{1,2}:\\d{2}");
 
-    private static final String[] UI_WORDS = {
+    /**
+     * 锚点要排除的「纯 UI 词」。两套平台分开列，绝不能混用：
+     * B 站的全屏流底部锚点本来就少（标题 + UP 主名），多排除一个词就可能跌破 2 个，
+     * 导致换页永远不触发 —— v1.6 第一版把微信词写进同一张表，就是这么把 B 站搞挂的。
+     */
+    private static final String[] UI_WORDS_BILI = {
             "首页", "我的", "动态", "热门", "关注", "点赞", "投币", "收藏", "分享", "充电",
             "评论", "弹幕", "简介", "相关推荐", "上滑", "下滑", "搜索", "发送", "复制",
-            "已关注", "稍后再看", "不感兴趣", "倍速", "自动连播",
-            "微信", "通讯录", "发现", "我", "返回", "关闭", "更多"
+            "已关注", "稍后再看", "不感兴趣", "倍速", "自动连播"
+    };
+
+    private static final String[] UI_WORDS_WECHAT = {
+            "微信", "通讯录", "发现", "我", "返回", "关闭", "更多",
+            "关注", "朋友", "推荐", "点赞", "评论", "分享", "收藏"
     };
 
     private static final String[] VOLATILE_WORDS = {
@@ -61,9 +70,14 @@ public class FeedDetector {
         String cls = "";
         int l, t, r, b;
 
+        /** text 为空时用 contentDescription，否则一堆空 text 节点会互相冒充锚点。 */
+        String label() {
+            return text.length() > 0 ? text : desc;
+        }
+
         String key() {
             // 坐标量化到 4px，容忍一点点渲染抖动，但不容忍弹幕那种位移
-            return text + "\u0001" + (l / 4) + "\u0001" + (t / 4);
+            return label() + "\u0001" + (l / 4) + "\u0001" + (t / 4);
         }
     }
 
@@ -79,7 +93,7 @@ public class FeedDetector {
         if (root == null || w <= 0 || h <= 0) return res;
 
         List<It> items = collect(root, platform == P_WECHAT ? 1400 : 2200);
-        res.anchors = anchorsOf(items, w, h, now);
+        res.anchors = anchorsOf(items, w, h, now, platform);
 
         if (platform == P_WECHAT) evalWechat(res, items, w, h);
         else evalBili(res, items, w, h, ctx);
@@ -126,28 +140,41 @@ public class FeedDetector {
 
     // ================= 静止锚点 =================
 
-    private static List<String> anchorsOf(List<It> items, int w, int h, long now) {
+    /** 区域收紧时，锚点少于这个数就退化成「全屏静止文本」。 */
+    private static final int STRICT_ANCHOR_MIN = 2;
+
+    private static List<String> anchorsOf(List<It> items, int w, int h, long now, int platform) {
         boolean comparable = prevAt > 0 && (now - prevAt) <= 1200L;
-        List<String> anchors = new ArrayList<>();
+
+        List<String> strict = new ArrayList<>();   // 底部标题区 / 右侧互动栏
+        List<String> loose = new ArrayList<>();    // 全屏静止文本（兜底）
 
         if (comparable) {
             for (It it : items) {
-                String tx = it.text;
+                String tx = it.label();
                 if (tx.length() < 2 || tx.length() > 60) continue;
                 if (!prevKeys.contains(it.key())) continue;      // 位置变过 => 动画元素，丢弃
-
-                boolean inTitleZone = it.t > h * 0.55;                      // 底部标题/UP主区
-                boolean inRailZone = it.l > w * 0.70 && it.t > h * 0.12;    // 右侧互动栏
-                if (!inTitleZone && !inRailZone) continue;
 
                 if (NUMERIC.matcher(tx).matches()) continue;                // 点赞数之类会变
                 if (PROGRESS.matcher(tx).find()) continue;                  // 01:23 / 05:40
                 if (DURATION.matcher(tx).matches()) continue;               // 可能是播放进度，会走秒
-                if (isUiWord(tx)) continue;
+                if (isUiWord(tx, platform)) continue;
                 if (isVolatile(tx)) continue;
 
-                anchors.add(tx);
+                boolean inTitleZone = it.t > h * 0.55;                      // 底部标题/UP主区
+                boolean inRailZone = it.l > w * 0.70 && it.t > h * 0.12;    // 右侧互动栏
+                if (inTitleZone || inRailZone) strict.add(tx);
+                loose.add(tx);
             }
+        }
+
+        List<String> anchors;
+        if (strict.size() >= STRICT_ANCHOR_MIN) {
+            anchors = dedup(strict);
+        } else {
+            // 收紧区域凑不够 2 个，就放宽到全屏。
+            // 安全性不受影响：能进集合的前提是「两帧坐标完全没动」，滚动的弹幕依然进不来。
+            anchors = dedup(loose);
         }
 
         Set<String> curKeys = new HashSet<>();
@@ -156,6 +183,13 @@ public class FeedDetector {
         prevAt = now;
 
         return anchors;
+    }
+
+    private static List<String> dedup(List<String> in) {
+        Set<String> seen = new HashSet<>();
+        List<String> out = new ArrayList<>(in.size());
+        for (String s : in) if (seen.add(s)) out.add(s);
+        return out;
     }
 
     // ================= B 站判定 =================
@@ -290,7 +324,7 @@ public class FeedDetector {
 
             // ---- 中部视频画面区：这一带出现成片文字，就是列表/评论区，不是视频
             if (it.t > h * 0.20 && it.b < h * 0.66 && it.l < w * 0.75) {
-                if (!isUiWord(it.text)) midText++;
+                if (!isUiWord(it.label(), P_WECHAT)) midText++;
             }
 
             // ---- 顶部 Tab（视频号独有，微信其他页面没有这个组合）
@@ -391,8 +425,9 @@ public class FeedDetector {
         return sb.toString();
     }
 
-    private static boolean isUiWord(String s) {
-        for (String x : UI_WORDS) if (x.equals(s)) return true;
+    private static boolean isUiWord(String s, int platform) {
+        String[] words = platform == P_WECHAT ? UI_WORDS_WECHAT : UI_WORDS_BILI;
+        for (String x : words) if (x.equals(s)) return true;
         return false;
     }
 
