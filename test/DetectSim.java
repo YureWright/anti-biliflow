@@ -20,6 +20,7 @@ public class DetectSim {
 
     static final String DURATION_RE = "^\\d{1,2}:\\d{2}(:\\d{2})?$";
     static final String NUMERIC_RE = "^[\\d.,]+\\s*[万亿wW]?$";
+    static final String[] SEARCH_TABS = {"综合", "视频", "番剧", "影视", "直播", "专栏", "用户", "话题", "商品"};
 
     static class R { boolean isFeed; int score; String why; }
 
@@ -29,6 +30,8 @@ public class DetectSim {
         boolean follow = false, duration = false, longTitle = false;
         boolean like = false, coin = false, fav = false, share = false;
         int durationCount = 0;
+        Set<String> searchTabs = new HashSet<>();
+        boolean searchWord = false, commentTab = false, commentList = false;
 
         for (N it : items) {
             String s = it.text;
@@ -38,6 +41,14 @@ public class DetectSim {
             if (it.text.equals("我的") && it.t > H * 0.72) navMine = true;
             if (it.text.equals("简介")) tabIntro = true;
             if (it.text.equals("相关推荐") || it.text.equals("评论")) tabRelated = true;
+
+            if (it.t < H * 0.16) for (String tb : SEARCH_TABS) if (tb.equals(it.text)) searchTabs.add(it.text);
+            if (it.t < H * 0.12 && s.contains("搜索")) searchWord = true;
+
+            if (it.text.equals("评论") && it.l < W * 0.55) commentTab = true;
+            if (s.contains("条评论") || it.text.equals("按热度") || it.text.equals("按时间")
+                    || it.text.equals("最新") || it.text.equals("最热")) commentList = true;
+
             if (it.text.equals("关注")) follow = true;
             if (s.matches(DURATION_RE)) { duration = true; durationCount++; }
             if (s.contains("点赞")) like = true;
@@ -81,21 +92,129 @@ public class DetectSim {
         if (tabIntro && tabRelated) s -= 5; else if (tabIntro || tabRelated) s -= 2;
         if (navHome && navMine) s -= 3; else if (navHome) s -= 2;
 
+        boolean searchPage = searchTabs.size() >= 2 || (searchWord && searchTabs.size() >= 1);
+
         StringBuilder why = new StringBuilder();
         if (commentBox) why.append("评论框 ");
         if (tabIntro && tabRelated) why.append("简介+相关 ");
         if (navHome || navMine) why.append("首页/我的 ");
         if (bottomNav) why.append("底部导航栏 ");
         if (durationCount >= 2) why.append("多时长(").append(durationCount).append(") ");
+        if (searchPage) why.append("搜索结果页 ");
+        if (commentTab) why.append("评论标签 ");
+        if (commentList) why.append("评论条数/排序 ");
 
         boolean veto = commentBox || (tabIntro && tabRelated) || navHome || navMine
-                || bottomNav || durationCount >= 2;
+                || bottomNav || durationCount >= 2
+                || searchPage || commentTab || commentList;
 
         R r = new R();
         r.score = s;
         r.isFeed = (s >= 3) && !veto;
         r.why = why.toString().trim();
         return r;
+    }
+
+    /**
+     * 搜索结果页「滑动之后」的真实状态：
+     * 卡片被滑到屏幕中下部，标题落进 y>0.52H 区间（longTitle +2），时长 +2 = 4 分；
+     * 而上一张卡片的时长已经滚出屏幕，一屏只剩 1 个时长，durationCount 拦不住。
+     * 顶部筛选栏仍然吸顶存在 —— 这正是新规则赖以否决的依据。
+     */
+    static List<N> searchResultPage() {
+        List<N> n = new ArrayList<>();
+        n.add(new N("深度学习课程", 60, (int) (H * 0.05)));
+        n.add(new N("搜索", 960, (int) (H * 0.05)));
+        String[] tabs = {"综合", "视频", "番剧", "影视", "专栏"};
+        for (int i = 0; i < tabs.length; i++) n.add(new N(tabs[i], 40 + i * 200, (int) (H * 0.11)));
+        // 卡片滑到下半屏
+        n.add(new N("深度学习入门到精通的完整课程", 60, (int) (H * 0.60)));
+        n.add(new N("某大学公开课", 60, (int) (H * 0.66)));
+        n.add(new N("03:24", 900, (int) (H * 0.58)));
+        return n;
+    }
+
+    /**
+     * 播放页往下拉看评论：视频仍在播，右侧互动栏还在（cat=4 → +3），
+     * 标题滑到下半屏（+2），时长（+2）；输入框没进节点树，只剩「评论」标签。
+     */
+    static List<N> commentArea() {
+        List<N> n = new ArrayList<>();
+        n.add(new N("评论", 60, (int) (H * 0.34)));
+        n.add(new N("共 3287 条评论", 200, (int) (H * 0.34)));
+        n.add(new N("按热度", 60, (int) (H * 0.40)));
+        n.add(new N("用户A：讲得真清楚", 60, (int) (H * 0.46)));
+        n.add(new N("用户B：求课件", 60, (int) (H * 0.52)));
+        // 视频标题滑到下半屏
+        n.add(new N("深度学习入门到精通的完整课程", 60, (int) (H * 0.72)));
+        n.add(new N("08:30", 900, (int) (H * 0.70)));
+        // 右侧互动栏还在，分数被拉高
+        n.add(new N("点赞 12.3万", 950, (int) (H * 0.42)));
+        n.add(new N("投币 8.5万", 950, (int) (H * 0.50)));
+        n.add(new N("收藏 3.1万", 950, (int) (H * 0.58)));
+        n.add(new N("分享 1.2万", 950, (int) (H * 0.66)));
+        return n;
+    }
+
+    /** 复刻 v1.4 原始规则（不含本次新增的三条否决），用来证明 bug 真实存在。 */
+    static boolean legacyIsFeed(List<N> items) {
+        boolean commentBox = false, tabIntro = false, tabRelated = false;
+        boolean navHome = false, navMine = false;
+        boolean follow = false, duration = false, longTitle = false;
+        boolean like = false, coin = false, fav = false, share = false;
+        int durationCount = 0;
+
+        for (N it : items) {
+            String s = it.text;
+            if (s.length() == 0) continue;
+            if (it.cls.contains("EditText")) commentBox = true;
+            if (it.text.equals("首页") && it.t > H * 0.72) navHome = true;
+            if (it.text.equals("我的") && it.t > H * 0.72) navMine = true;
+            if (it.text.equals("简介")) tabIntro = true;
+            if (it.text.equals("相关推荐") || it.text.equals("评论")) tabRelated = true;
+            if (it.text.equals("关注")) follow = true;
+            if (s.matches(DURATION_RE)) { duration = true; durationCount++; }
+            if (s.contains("点赞")) like = true;
+            if (s.contains("投币")) coin = true;
+            if (s.contains("收藏")) fav = true;
+            if (s.contains("分享")) share = true;
+            if (s.length() >= 12 && it.t > H * 0.52) longTitle = true;
+        }
+
+        boolean bottomNav = false;
+        Map<Integer, List<N>> rows = new HashMap<>();
+        for (N it : items) {
+            if (it.t < H * 0.85) continue;
+            String s = it.text;
+            if (s.length() < 1 || s.length() > 4) continue;
+            if (s.matches(NUMERIC_RE) || s.matches(DURATION_RE)) continue;
+            rows.computeIfAbsent(it.t / 60, k -> new ArrayList<>()).add(it);
+        }
+        for (List<N> r : rows.values()) {
+            if (r.size() < 3) continue;
+            int minL = Integer.MAX_VALUE, maxR = Integer.MIN_VALUE;
+            for (N it : r) { minL = Math.min(minL, it.l); maxR = Math.max(maxR, it.r); }
+            if (maxR - minL > W * 0.6) { bottomNav = true; break; }
+        }
+
+        int cat = 0;
+        if (like) cat++;
+        if (coin) cat++;
+        if (fav) cat++;
+        if (share) cat++;
+
+        int s = 0;
+        if (cat >= 3) s += 3; else if (cat >= 1) s += 1;
+        if (follow) s += 2;
+        if (duration) s += 2;
+        if (longTitle) s += 2;
+        if (commentBox) s -= 6;
+        if (tabIntro && tabRelated) s -= 5; else if (tabIntro || tabRelated) s -= 2;
+        if (navHome && navMine) s -= 3; else if (navHome) s -= 2;
+
+        boolean veto = commentBox || (tabIntro && tabRelated) || navHome || navMine
+                || bottomNav || durationCount >= 2;
+        return (s >= 3) && !veto;
     }
 
     static List<N> homePage() {
@@ -174,6 +293,22 @@ public class DetectSim {
         System.out.println("[4] 首页但导航文案全改 -> isFeed=" + rn.isFeed + " score=" + rn.score
                 + "  veto=" + rn.why + "   expect false  " + (!rn.isFeed ? "PASS" : "FAIL"));
         if (rn.isFeed) fails++;
+
+        R sr = detect(searchResultPage());
+        boolean srLegacy = legacyIsFeed(searchResultPage());
+        System.out.println("[5] 搜索结果页(卡片滑到下半屏) -> isFeed=" + sr.isFeed + " score=" + sr.score
+                + "  veto=" + sr.why);
+        System.out.println("      v1.4 旧规则=" + srLegacy + " (误判) / v1.4.1=" + sr.isFeed
+                + "  expect false  " + (!sr.isFeed ? "PASS" : "FAIL"));
+        if (sr.isFeed) fails++;
+
+        R cm = detect(commentArea());
+        boolean cmLegacy = legacyIsFeed(commentArea());
+        System.out.println("[6] 播放页评论区(输入框没露出)   -> isFeed=" + cm.isFeed + " score=" + cm.score
+                + "  veto=" + cm.why);
+        System.out.println("      v1.4 旧规则=" + cmLegacy + " (误判) / v1.4.1=" + cm.isFeed
+                + "  expect false  " + (!cm.isFeed ? "PASS" : "FAIL"));
+        if (cm.isFeed) fails++;
 
         System.out.println("\n" + (fails == 0 ? "ALL PASS" : fails + " CASE(S) FAILED"));
         if (fails != 0) System.exit(1);

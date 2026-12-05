@@ -42,6 +42,15 @@ public class FeedDetector {
             "已关注", "稍后再看", "不感兴趣", "倍速", "自动连播"
     };
 
+    /**
+     * 搜索结果页顶部的筛选栏词。这一排是全屏视频流绝对不会出现的东西，
+     * 用它来区分「搜索结果列表」和「全屏推荐流」——两者都没有底部导航，
+     * 单列大卡片一屏又可能只露出 1 个时长，光靠 durationCount 拦不住。
+     */
+    private static final String[] SEARCH_TABS = {
+            "综合", "视频", "番剧", "影视", "直播", "专栏", "用户", "话题", "商品"
+    };
+
     private static final String[] VOLATILE_WORDS = {
             "正在看", "人看", "人在看", "热度", "在线", "加载中", "网络"
     };
@@ -107,6 +116,11 @@ public class FeedDetector {
         boolean forceHit = false, excludeHit = false;
         /** 一屏内的时长标签个数：全屏信息流只有 1 个，列表页一屏有 2 个以上。 */
         int durationCount = 0;
+        /** 搜索结果页：顶部筛选栏出现过的不同词（综合/视频/番剧…）。 */
+        Set<String> searchTabs = new HashSet<>();
+        boolean searchWord = false;
+        /** 评论区：左侧的「评论」标签、条数、排序方式。 */
+        boolean commentTab = false, commentList = false;
 
         String[] exclude = Cfg.split(Cfg.excludeWords(ctx));
         String[] force = Cfg.split(Cfg.forceWords(ctx));
@@ -124,6 +138,22 @@ public class FeedDetector {
             if (it.text.equals("我的") && it.t > h * 0.72) navMine = true;
             if (it.text.equals("简介")) tabIntro = true;
             if (it.text.equals("相关推荐") || it.text.equals("评论")) tabRelated = true;
+
+            // ---- 搜索结果页特征：顶部筛选栏 + 顶部搜索框 ----
+            if (it.t < h * 0.16) {
+                for (String tb : SEARCH_TABS) if (tb.equals(it.text)) searchTabs.add(it.text);
+            }
+            if (it.t < h * 0.12 && (it.text.contains("搜索") || it.desc.contains("搜索"))) {
+                searchWord = true;
+            }
+
+            // ---- 评论区特征 ----
+            // 只看左边，右侧竖排互动栏的「评论」按钮在 x > 0.7W，不能算进来
+            if (it.text.equals("评论") && it.l < w * 0.55) commentTab = true;
+            if (s.contains("条评论") || it.text.equals("按热度") || it.text.equals("按时间")
+                    || it.text.equals("最新") || it.text.equals("最热")) {
+                commentList = true;
+            }
 
             if (it.text.equals("关注") || it.desc.contains("关注")) follow = true;
             if (DURATION.matcher(it.text).matches()) {
@@ -194,13 +224,19 @@ public class FeedDetector {
 
         res.score = s;
 
+        // 搜索结果页：筛选栏里出现 2 个以上不同词，或「搜索」+ 至少 1 个筛选词
+        boolean searchPage = searchTabs.size() >= 2 || (searchWord && searchTabs.size() >= 1);
+
         // 硬否决：任意一条命中，一律不算视频流
         boolean veto =
                 commentBox                     // 有评论输入框 => 播放页
                         || (tabIntro && tabRelated)   // 有简介+相关推荐 => 播放页
                         || navHome || navMine         // 底部导航文案命中 => 列表页
                         || bottomNav                  // 底部有导航栏结构 => 列表页
-                        || durationCount >= 2;        // 一屏多个时长 => 列表页
+                        || durationCount >= 2         // 一屏多个时长 => 列表页
+                        || searchPage                 // 顶部搜索筛选栏 => 搜索结果页
+                        || commentTab                 // 左侧「评论」标签 => 评论区
+                        || commentList;               // 条数/排序 => 评论区
 
         res.isFeed = (s >= 3) && !veto;
 
@@ -250,6 +286,10 @@ public class FeedDetector {
                 .append("\n底部导航栏结构=").append(bottomNav ? "有（列表页）" : "无")
                 .append("   一屏时长标签数=").append(durationCount);
         sb.append("\n强判词=").append(forceHit ? 1 : 0).append("  排除词=").append(excludeHit ? 1 : 0);
+        sb.append("\n搜索筛选栏=").append(searchTabs.isEmpty() ? "无" : searchTabs.toString())
+                .append("   搜索框=").append(searchWord ? 1 : 0);
+        sb.append("\n评论标签=").append(commentTab ? 1 : 0)
+                .append("   评论条数/排序=").append(commentList ? 1 : 0);
         if (veto) {
             sb.append("\n⛔ 已被一票否决：");
             if (commentBox) sb.append("有评论框 ");
@@ -257,6 +297,9 @@ public class FeedDetector {
             if (navHome || navMine) sb.append("底部有首页/我的 ");
             if (bottomNav) sb.append("底部有导航栏 ");
             if (durationCount >= 2) sb.append("一屏多个时长(").append(durationCount).append(") ");
+            if (searchPage) sb.append("搜索结果页(筛选栏) ");
+            if (commentTab) sb.append("评论区(评论标签) ");
+            if (commentList) sb.append("评论区(条数/排序) ");
         }
         sb.append("\n\n静止锚点（" ).append(anchors.size()).append(" 个，弹幕不会出现在这里）：\n");
         int k = 0;
