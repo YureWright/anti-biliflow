@@ -21,6 +21,8 @@ public class DetectSim {
     static final String DURATION_RE = "^\\d{1,2}:\\d{2}(:\\d{2})?$";
     static final String NUMERIC_RE = "^[\\d.,]+\\s*[万亿wW]?$";
     static final String[] SEARCH_TABS = {"综合", "视频", "番剧", "影视", "直播", "专栏", "用户", "话题", "商品"};
+    static final String[] LIVE_STRONG = {"人看过", "直播间", "粉丝团", "关注主播", "看过本场", "说点什么"};
+    static final String[] LIVE_WEAK = {"人气", "礼物", "打赏", "点亮", "正在看", "在线"};
 
     static class R { boolean isFeed; int score; String why; }
 
@@ -29,7 +31,7 @@ public class DetectSim {
         boolean navHome = false, navMine = false;
         boolean follow = false, duration = false, longTitle = false;
         boolean like = false, coin = false, fav = false, share = false;
-        int durationCount = 0;
+        int durationCount = 0, liveStrong = 0, liveWeak = 0;
         Set<String> searchTabs = new HashSet<>();
         boolean searchWord = false, commentTab = false, commentList = false;
 
@@ -56,6 +58,9 @@ public class DetectSim {
             if (s.contains("收藏")) fav = true;
             if (s.contains("分享")) share = true;
             if (s.length() >= 12 && it.t > H * 0.52) longTitle = true;
+
+            for (String w : LIVE_STRONG) if (s.contains(w)) liveStrong++;
+            for (String w : LIVE_WEAK) if (s.contains(w)) liveWeak++;
         }
 
         // bottom nav structural check
@@ -93,6 +98,7 @@ public class DetectSim {
         if (navHome && navMine) s -= 3; else if (navHome) s -= 2;
 
         boolean searchPage = searchTabs.size() >= 2 || (searchWord && searchTabs.size() >= 1);
+        boolean livePage = liveStrong >= 1 || liveWeak >= 2;
 
         StringBuilder why = new StringBuilder();
         if (commentBox) why.append("评论框 ");
@@ -103,10 +109,11 @@ public class DetectSim {
         if (searchPage) why.append("搜索结果页 ");
         if (commentTab) why.append("评论标签 ");
         if (commentList) why.append("评论条数/排序 ");
+        if (livePage) why.append("直播间(强").append(liveStrong).append("/弱").append(liveWeak).append(") ");
 
         boolean veto = commentBox || (tabIntro && tabRelated) || navHome || navMine
                 || bottomNav || durationCount >= 2
-                || searchPage || commentTab || commentList;
+                || searchPage || commentTab || commentList || livePage;
 
         R r = new R();
         r.score = s;
@@ -153,6 +160,42 @@ public class DetectSim {
         n.add(new N("投币 8.5万", 950, (int) (H * 0.50)));
         n.add(new N("收藏 3.1万", 950, (int) (H * 0.58)));
         n.add(new N("分享 1.2万", 950, (int) (H * 0.66)));
+        return n;
+    }
+
+    /**
+     * B 站直播间：全屏、右侧也有互动栏、没有底部导航。
+     * 版式和全屏视频流几乎一样，但会周期性重绘（人气/礼物/进场提示），
+     * 导致锚点一直在变 —— 表现就是「手不动也在涨计数」。
+     */
+    static List<N> liveRoom() {
+        List<N> n = new ArrayList<>();
+        n.add(new N("关注", 950, (int) (H * 0.30)));
+        n.add(new N("点赞 12.3万", 950, (int) (H * 0.38)));
+        n.add(new N("投币 8.5万", 950, (int) (H * 0.46)));
+        n.add(new N("收藏 3.1万", 950, (int) (H * 0.54)));
+        n.add(new N("分享 1.2万", 950, (int) (H * 0.62)));
+        // 直播专属
+        n.add(new N("1.2万人看过", 60, (int) (H * 0.08)));
+        n.add(new N("人气 328", 60, (int) (H * 0.12)));
+        n.add(new N("礼物", 900, (int) (H * 0.92)));
+        n.add(new N("说点什么", 60, (int) (H * 0.94)));
+        // 底部标题（直播间标题也长）
+        n.add(new N("深度学习答疑直播中，有问题直接问", 60, (int) (H * 0.76)));
+        return n;
+    }
+
+    /** 全屏视频流，但标题里带「礼物」——只有一个弱词，不能被误杀。 */
+    static List<N> feedWithGiftTitle() {
+        List<N> n = new ArrayList<>();
+        n.add(new N("关注", 950, (int) (H * 0.36)));
+        n.add(new N("点赞 12.3万", 950, (int) (H * 0.42)));
+        n.add(new N("投币 8.5万", 950, (int) (H * 0.50)));
+        n.add(new N("收藏 3.1万", 950, (int) (H * 0.58)));
+        n.add(new N("分享 1.2万", 950, (int) (H * 0.66)));
+        n.add(new N("我拆了一箱粉丝送的礼物", 60, (int) (H * 0.76)));
+        n.add(new N("某某实验室", 60, (int) (H * 0.82)));
+        n.add(new N("03:24", 900, (int) (H * 0.88)));
         return n;
     }
 
@@ -309,6 +352,19 @@ public class DetectSim {
         System.out.println("      v1.4 旧规则=" + cmLegacy + " (误判) / v1.4.1=" + cm.isFeed
                 + "  expect false  " + (!cm.isFeed ? "PASS" : "FAIL"));
         if (cm.isFeed) fails++;
+
+        R live = detect(liveRoom());
+        boolean liveLegacy = legacyIsFeed(liveRoom());
+        System.out.println("[7] 直播间(无评论输入框)     -> isFeed=" + live.isFeed + " score=" + live.score
+                + "  veto=" + live.why);
+        System.out.println("      v1.4 旧规则=" + liveLegacy + " (误判) / v1.4.1=" + live.isFeed
+                + "  expect false  " + (!live.isFeed ? "PASS" : "FAIL"));
+        if (live.isFeed) fails++;
+
+        R gift = detect(feedWithGiftTitle());
+        System.out.println("[8] 全屏流标题含「礼物」     -> isFeed=" + gift.isFeed + " score=" + gift.score
+                + "  veto=[" + gift.why + "]  expect true  " + (gift.isFeed ? "PASS" : "FAIL"));
+        if (!gift.isFeed) fails++;
 
         System.out.println("\n" + (fails == 0 ? "ALL PASS" : fails + " CASE(S) FAILED"));
         if (fails != 0) System.exit(1);

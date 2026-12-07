@@ -51,6 +51,22 @@ public class FeedDetector {
             "综合", "视频", "番剧", "影视", "直播", "专栏", "用户", "话题", "商品"
     };
 
+    /**
+     * 直播间特征词。直播间也是全屏、右侧也有互动栏、也没有底部导航，
+     * 光看版式和全屏视频流几乎一样；但直播间会周期性重绘（人气/礼物/进场提示），
+     * 锚点集合一直在变，会表现为「手不动也在涨计数」，直到锁屏。
+     *
+     * 强词：全屏视频流里基本不可能出现，单独命中即可否决。
+     * 弱词：视频标题里可能出现（比如「开箱一堆礼物」），要凑够 2 个才否决。
+     */
+    private static final String[] LIVE_STRONG = {
+            "人看过", "直播间", "粉丝团", "关注主播", "看过本场", "说点什么"
+    };
+
+    private static final String[] LIVE_WEAK = {
+            "人气", "礼物", "打赏", "点亮", "正在看", "在线"
+    };
+
     private static final String[] VOLATILE_WORDS = {
             "正在看", "人看", "人在看", "热度", "在线", "加载中", "网络"
     };
@@ -121,6 +137,8 @@ public class FeedDetector {
         boolean searchWord = false;
         /** 评论区：左侧的「评论」标签、条数、排序方式。 */
         boolean commentTab = false, commentList = false;
+        /** 直播间特征。 */
+        int liveStrong = 0, liveWeak = 0;
 
         String[] exclude = Cfg.split(Cfg.excludeWords(ctx));
         String[] force = Cfg.split(Cfg.forceWords(ctx));
@@ -160,6 +178,10 @@ public class FeedDetector {
                 duration = true;
                 durationCount++;
             }
+
+            // ---- 直播间特征 ----
+            for (String lw : LIVE_STRONG) if (s.contains(lw)) liveStrong++;
+            for (String lw : LIVE_WEAK) if (s.contains(lw)) liveWeak++;
 
             if (s.contains("点赞")) like = true;
             if (s.contains("投币")) coin = true;
@@ -227,6 +249,9 @@ public class FeedDetector {
         // 搜索结果页：筛选栏里出现 2 个以上不同词，或「搜索」+ 至少 1 个筛选词
         boolean searchPage = searchTabs.size() >= 2 || (searchWord && searchTabs.size() >= 1);
 
+        // 直播间：强词单个即命中，弱词要凑够 2 个（防止「开箱一堆礼物」这类标题被误杀）
+        boolean livePage = liveStrong >= 1 || liveWeak >= 2;
+
         // 硬否决：任意一条命中，一律不算视频流
         boolean veto =
                 commentBox                     // 有评论输入框 => 播放页
@@ -236,7 +261,8 @@ public class FeedDetector {
                         || durationCount >= 2         // 一屏多个时长 => 列表页
                         || searchPage                 // 顶部搜索筛选栏 => 搜索结果页
                         || commentTab                 // 左侧「评论」标签 => 评论区
-                        || commentList;               // 条数/排序 => 评论区
+                        || commentList                // 条数/排序 => 评论区
+                        || livePage;                  // 人气/礼物/人看过 => 直播间
 
         res.isFeed = (s >= 3) && !veto;
 
@@ -290,6 +316,8 @@ public class FeedDetector {
                 .append("   搜索框=").append(searchWord ? 1 : 0);
         sb.append("\n评论标签=").append(commentTab ? 1 : 0)
                 .append("   评论条数/排序=").append(commentList ? 1 : 0);
+        sb.append("\n直播强特征=").append(liveStrong)
+                .append("   直播弱特征=").append(liveWeak);
         if (veto) {
             sb.append("\n⛔ 已被一票否决：");
             if (commentBox) sb.append("有评论框 ");
@@ -300,6 +328,7 @@ public class FeedDetector {
             if (searchPage) sb.append("搜索结果页(筛选栏) ");
             if (commentTab) sb.append("评论区(评论标签) ");
             if (commentList) sb.append("评论区(条数/排序) ");
+            if (livePage) sb.append("直播间(人气/礼物/人看过) ");
         }
         sb.append("\n\n静止锚点（" ).append(anchors.size()).append(" 个，弹幕不会出现在这里）：\n");
         int k = 0;
