@@ -232,7 +232,7 @@ public class MainActivity extends Activity {
     private void loadPrefs() {
         etThreshold.setText(String.valueOf(Cfg.threshold(this)));
         etMinutes.setText(String.valueOf(Cfg.lockMinutes(this)));
-        etGap.setText(String.valueOf(Cfg.gapLimitMs(this) / 1000));
+        etGap.setText(String.valueOf(Cfg.chainBreakMs(this) / 60000));
         swDiag.setChecked(Cfg.diag(this));
         swBili.setChecked(Cfg.onBili(this));
         swDouyin.setChecked(Cfg.onDouyin(this));
@@ -244,7 +244,7 @@ public class MainActivity extends Activity {
         Cfg.sp(this).edit()
                 .putInt("threshold", Cfg.clamp(parseInt(etThreshold, 3), 1, 50))
                 .putInt("lockMinutes", Cfg.clamp(parseInt(etMinutes, 5), 1, 180))
-                .putInt("gapLimitMs", Cfg.clamp(parseInt(etGap, 8) * 1000, 1500, 60000))
+                .putInt("chainBreakMs", Cfg.clamp(parseInt(etGap, 10) * 60000, 60000, 3600000))
                 .putBoolean("diag", swDiag.isChecked())
                 .putBoolean("onBili", swBili.isChecked())
                 .putBoolean("onDouyin", swDouyin.isChecked())
@@ -334,8 +334,8 @@ public class MainActivity extends Activity {
         tvStats.setText(
                 "今日：触发锁机 " + Cfg.todayLock(this) + " 次 · 记到的翻页 " + Cfg.todaySwipe(this) + " 次\n"
                         + "累计锁机 " + Cfg.totalLock(this) + " 次\n"
-                        + "当前规则：" + Cfg.threshold(this) + " 次连续翻页 / 锁 " + Cfg.lockMinutes(this)
-                        + " 分钟 / 间隔 > " + (Cfg.gapLimitMs(this) / 1000) + " 秒算认真看\n"
+                        + "当前规则：" + Cfg.threshold(this) + " 次翻页 / 锁 " + Cfg.lockMinutes(this)
+                        + " 分钟 / " + (Cfg.chainBreakMs(this) / 60000) + " 分钟没翻页算离开\n"
                         + "管着：" + appsText() + "\n"
                         + hb);
     }

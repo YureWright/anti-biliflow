@@ -32,8 +32,8 @@ Write-Host "[3/7] aapt2 link 生成基础 APK 与 R.java" -ForegroundColor Cyan
     --java "$out\gen" `
     --min-sdk-version 26 `
     --target-sdk-version 33 `
-    --version-code 1 `
-    --version-name "2.0.0" `
+    --version-code 2 `
+    --version-name "2.0.1" `
     --auto-add-overlay
 if ($LASTEXITCODE -ne 0) { throw "aapt2 link 失败" }
 
@@ -71,7 +71,7 @@ if (-not (Test-Path "$proj\debug.keystore")) {
         -dname "CN=Android Debug,O=Android,C=US"
 }
 
-$apk = Join-Path $proj "NoVideoFeed-v2.0.apk"
+$apk = Join-Path $proj "NoVideoFeed-v2.0.1.apk"
 & "$bt\apksigner.bat" sign --ks "$proj\debug.keystore" --ks-pass pass:android `
     --key-pass pass:android --ks-key-alias androiddebugkey `
     --min-sdk-version 26 --out $apk "$out\aligned.apk"

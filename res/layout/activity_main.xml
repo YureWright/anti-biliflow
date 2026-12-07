@@ -26,7 +26,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="不管你在哪家 App，只盯「连续整屏翻页」这个动作。认真看一部视频、翻评论、查资料，都不管。"
+            android:text="只盯「整屏翻页」这个动作。翻评论、查资料、聊天，都不管；但只要你还在流里往下划，就算——不看划得多快，划出下一个就已经把选择权交出去了。"
             android:textColor="#FF6B6B78"
             android:textSize="13sp"
             android:lineSpacingExtra="3dp" />
@@ -392,7 +392,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="连续整屏翻页几次就锁"
+                    android:text="翻几次页就锁"
                     android:textColor="#FF14141A"
                     android:textSize="15sp" />
 
@@ -461,7 +461,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="两页间隔超过几秒就算「在认真看」"
+                        android:text="多久没翻页算「已经离开视频流」（分钟）"
                         android:textColor="#FF14141A"
                         android:textSize="15sp" />
 
@@ -469,7 +469,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="超过这个间隔，计数清零重来，避免误伤"
+                        android:text="只有真正离开才清零。翻页之间隔多久不参与判定"
                         android:textColor="#FF9A9AA6"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -481,7 +481,7 @@
                     android:background="#11000000"
                     android:gravity="center"
                     android:inputType="number"
-                    android:text="8"
+                    android:text="10"
                     android:textColor="#FF14141A"
                     android:textSize="15sp" />
             </LinearLayout>

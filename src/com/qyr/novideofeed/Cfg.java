@@ -29,17 +29,14 @@ public final class Cfg {
     }
 
     /**
-     * 判定「在刷」的相邻翻页间隔上限（毫秒）。
-     * 两次翻页间隔超过这个值，就认为你在认真看，连续计数清零重来。
-     * 默认 8 秒：刷的人 3 秒一个，找东西的人会停在某页看十几秒。
+     * 多久没有任何翻页，就认为你已经离开这个视频流（毫秒），默认 10 分钟。
+     *
+     * 这是唯一的清零条件（另一个是切走应用）。
+     * 翻页之间的间隔**不参与判定**：你在流里看 3 分钟再划下一个，
+     * 依然是"还在流里"，因为下一个看什么仍然由算法决定。
      */
-    public static int gapLimitMs(Context c) {
-        return clamp(sp(c).getInt("gapLimitMs", 8000), 1500, 60000);
-    }
-
-    /** 多久没翻页就断开这一串（毫秒）。 */
     public static int chainBreakMs(Context c) {
-        return clamp(sp(c).getInt("chainBreakMs", 15000), 3000, 300000);
+        return clamp(sp(c).getInt("chainBreakMs", 600000), 60000, 3600000);
     }
 
     public static boolean diag(Context c) {

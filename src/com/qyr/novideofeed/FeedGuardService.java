@@ -186,8 +186,7 @@ public class FeedGuardService extends AccessibilityService {
         if (now - lastFlipAt < FLIP_COOLDOWN_MS) return;
         lastFlipAt = now;
 
-        SignalHub.Verdict v = SignalHub.onFlip(now, Cfg.threshold(this),
-                Cfg.gapLimitMs(this), Cfg.chainBreakMs(this));
+        SignalHub.Verdict v = SignalHub.onFlip(now, Cfg.threshold(this), Cfg.chainBreakMs(this));
         Cfg.bumpSwipe(this);
 
         String label = Cfg.appLabel(curPkg);
@@ -201,10 +200,10 @@ public class FeedGuardService extends AccessibilityService {
             return;
         }
 
-        // 只从第 2 个开始提示，避免页面里正常跳转也弹
-        if (v.flips >= 2 && now - lastBannerAt > 800L) {
+        // 第一次翻页就提示：进了流就应该知道自己在流里
+        if (now - lastBannerAt > 800L) {
             lastBannerAt = now;
-            Banner.show(this, label + " · 别刷了 " + v.flips + "/" + Cfg.threshold(this), 1600L);
+            Banner.show(this, label + " · 你在视频流里 " + v.flips + "/" + Cfg.threshold(this), 1600L);
         }
         DiagBus.publish("▶ " + label + " · " + v.flips + "/" + Cfg.threshold(this) + " · " + why);
     }

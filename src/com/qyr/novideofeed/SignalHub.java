@@ -7,7 +7,7 @@ import java.util.Set;
  *
  * 1.x 的思路是识别页面身份（这是 B 站视频流吗？），所以每换一个 App、每改一次版
  * 都要补一套词表和否决，永远补不完。2.0 反过来：不管你在哪个 App，
- * 只问「你是不是在做『连续整屏翻页』这个动作」。
+ * 只问「你是不是在做『整屏翻页』这个动作」。
  *
  * 整屏翻页是所有短视频流的物理共同点：
  *   - 抖音/B站/视频号：一次上滑，整屏换成下一个视频
@@ -15,11 +15,15 @@ import java.util.Set;
  * 而评论区、搜索结果、聊天记录、文章正文都是"小位移滚动"，位移幅度到不了整屏，
  * 天然不会被计入。所以这里不需要任何页面特征、不用读文案、也不用管 App 是谁。
  *
- * 计数规则：
- *   - 相邻两次翻页间隔 <= gapLimit（默认 8 秒）→ 认为在"刷"，连续计数 +1
- *   - 间隔超过 gapLimit → 认为你在认真看，这串断掉，从 1 重新数
- *   - 超过 chainBreak（默认 15 秒）没有任何翻页 → 整串清零
- * 这条规则让"认真看一部电影/一篇攻略"永远不会触发，因为它不产生连续快翻。
+ * 计数规则（v2.0.1 起）：
+ *   - 只要还在这一串里，每翻一页 +1，**不看间隔**。
+ *     因为"在推荐流里继续划下一个"这个动作本身就是问题：
+ *     你划出下一个的那一刻，已经把"接下来看什么"交给了算法，
+ *     认真看还是快刷，都不改变这件事。
+ *   - 只有真正离开时才清零：切走 App，或超过 chainBreak（默认 10 分钟）
+ *     没有任何翻页。
+ * 这条规则下，"认真看一部电影"不会被拦——看电影根本不翻页；
+ * 而"看一条 3 分钟的视频再划下一个"会被计入，因为你还在流里。
  */
 public final class SignalHub {
 
@@ -72,27 +76,23 @@ public final class SignalHub {
     /**
      * 记一次整屏翻页。
      *
-     * @param now         当前时间戳
-     * @param threshold   达到几次锁机
-     * @param gapLimitMs  相邻翻页的间隔上限，超过则视为"在认真看"
-     * @param chainBreakMs 串超时
+     * @param now          当前时间戳
+     * @param threshold    达到几次锁机
+     * @param chainBreakMs 多久没翻页算「已经离开了」，超过则重新起一串
      */
-    public static synchronized Verdict onFlip(long now, int threshold, int gapLimitMs, int chainBreakMs) {
+    public static synchronized Verdict onFlip(long now, int threshold, int chainBreakMs) {
         int gap = lastFlipAt < 0 ? -1 : (int) (now - lastFlipAt);
 
         String note;
         if (gap < 0) {
             flips = 1;
-            note = "串首";
+            note = "这一串的第一个";
         } else if (gap > chainBreakMs) {
             flips = 1;
-            note = "超时断串，重新计数";
-        } else if (gap > gapLimitMs) {
-            flips = 1;
-            note = "间隔 " + (gap / 1000.0) + " 秒，判为认真看，重新计数";
+            note = "离开超过 " + Math.max(1, chainBreakMs / 60000) + " 分钟，重新起一串";
         } else {
             flips++;
-            note = "间隔 " + (gap / 1000.0) + " 秒";
+            note = "这一串第 " + flips + " 个";
         }
 
         lastFlipAt = now;
