@@ -54,6 +54,7 @@ public class FeedGuardService extends AccessibilityService {
     private int scrollEvents = 0;
     private int shotOk = 0;
     private int shotFail = 0;
+    private int lastShotErr = -1;
     private String lastWhy = "-";
 
     private int screenH = 1920;
@@ -88,18 +89,30 @@ public class FeedGuardService extends AccessibilityService {
         DiagBus.heartbeat();
         DiagBus.publish("服务已启动，等待目标应用…");
 
-        // API 30-32 上 takeScreenshot 的 capability 只能通过 @hide 的 setCapabilities 设置；
-        // API 33+ 已由 xml 的 android:canTakeScreenshot="true" 声明。反射失败就静默兜底。
+        // takeScreenshot 需要 CAPABILITY_CAN_TAKE_SCREENSHOT。
+        // API 33+ 已由 xml 的 android:canTakeScreenshot="true" 声明；
+        // API 30-32 没有公开 setter，capabilities 是 @hide 字段，只能反射写。
+        // 只有 XML 没生效时才反射，避免重复 setServiceInfo 打断事件流。
         if (Build.VERSION.SDK_INT >= 30) {
             try {
                 AccessibilityServiceInfo info = getServiceInfo();
-                int cap = info.getCapabilities()
-                        | AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT;
-                java.lang.reflect.Method m =
-                        AccessibilityServiceInfo.class.getDeclaredMethod("setCapabilities", int.class);
-                m.setAccessible(true);
-                m.invoke(info, cap);
-                setServiceInfo(info);
+                if ((info.getCapabilities()
+                        & AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT) == 0) {
+                    int cap = info.getCapabilities()
+                            | AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT;
+                    try {
+                        java.lang.reflect.Method m = AccessibilityServiceInfo.class
+                                .getDeclaredMethod("setCapabilities", int.class);
+                        m.setAccessible(true);
+                        m.invoke(info, cap);
+                    } catch (Throwable noSetter) {
+                        java.lang.reflect.Field f = AccessibilityServiceInfo.class
+                                .getDeclaredField("capabilities");
+                        f.setAccessible(true);
+                        f.setInt(info, cap);
+                    }
+                    setServiceInfo(info);
+                }
             } catch (Throwable ignored) {
             }
         }
@@ -191,6 +204,7 @@ public class FeedGuardService extends AccessibilityService {
             changeWindowAt = now;
         }
 
+        String pkgBefore = curPkg;
         try {
             AccessibilityNodeInfo root0 = getRootInActiveWindow();
             if (root0 != null) {
@@ -199,6 +213,12 @@ public class FeedGuardService extends AccessibilityService {
                 root0.recycle();
             }
         } catch (Throwable ignored) {
+        }
+        // 不依赖 TYPE_WINDOW_STATE_CHANGED 也能发现「切走/切进」：
+        // 只要包名变了，就清空基准，跨页面不比较。否则进微信的第一帧会被当成整屏翻页。
+        if (pkgBefore != null && !pkgBefore.equals(curPkg)) {
+            prevSig = null;
+            pixel.reset();
         }
 
         boolean watched = Cfg.isWatched(this, curPkg);
@@ -243,6 +263,7 @@ public class FeedGuardService extends AccessibilityService {
                 + " · 滚动 " + scrollEvents
                 + " · 帧差 " + String.format("%.2f", pixel.lastDiff())
                 + " · 截图 " + shotOk + "/" + shotFail
+                + (shotFail > 0 ? "(err" + lastShotErr + ")" : "")
                 + " · 上次 " + lastWhy);
     }
 
@@ -254,6 +275,7 @@ public class FeedGuardService extends AccessibilityService {
                     new TakeScreenshotCallback() {
                         @Override
                         public void onSuccess(ScreenshotResult result) {
+                            shotOk++;
                             Bitmap bmp = null;
                             try {
                                 bmp = Bitmap.wrapHardwareBuffer(
@@ -262,13 +284,11 @@ public class FeedGuardService extends AccessibilityService {
                                     Bitmap small = Bitmap.createScaledBitmap(bmp, PW, PH, true);
                                     byte[] gray = toGray(small);
                                     small.recycle();
-                                    shotOk++;
                                     if (pixel.onFrame(gray, System.currentTimeMillis())) {
                                         doFlip("像素翻页");
                                     }
                                 }
                             } catch (Throwable ignored) {
-                                shotFail++;
                             } finally {
                                 if (bmp != null) {
                                     try {
@@ -287,6 +307,7 @@ public class FeedGuardService extends AccessibilityService {
                         @Override
                         public void onFailure(int errorCode) {
                             shotFail++;
+                            lastShotErr = errorCode;
                             shooting = false;
                         }
                     });
