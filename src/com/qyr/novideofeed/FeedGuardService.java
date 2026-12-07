@@ -28,8 +28,12 @@ public class FeedGuardService extends AccessibilityService {
     /** 两次翻页之间的最小间隔，防止 A/B 两通道把同一次翻页记两遍。 */
     private static final long FLIP_COOLDOWN_MS = 1000L;
 
-    /** 指纹相似度低于此值，认为整屏换掉了。 */
-    private static final double BIG_CHANGE_SIM = 0.32;
+    /**
+     * 整屏文本相似度低于此值，认为整屏被换掉了。
+     * 只统计长度 ≥ 5 的文本（标题、文案），UI 短词（关注/点赞/收藏/分享）被排除，
+     * 否则固定 UI 词会把相似度顶到 0.33~0.4，永远压不到阈值以下。
+     */
+    private static final double BIG_CHANGE_SIM = 0.45;
 
     /** 翻页要求：整屏位移达到屏高的这个比例。 */
     private static final double FLIP_RATIO = 0.55;
@@ -46,6 +50,10 @@ public class FeedGuardService extends AccessibilityService {
     private int changeEvents = 0;
     private long changeWindowAt = 0L;
     private int changeRate = 0;
+
+    private int scrollEvents = 0;
+    private int lastSigSize = 0;
+    private String lastWhy = "-";
 
     private int screenH = 1920;
 
@@ -103,6 +111,10 @@ public class FeedGuardService extends AccessibilityService {
 
     /** 通道 A：滚动事件里的位移量。 */
     private void handleScroll(AccessibilityEvent e) {
+        scrollEvents++;
+        CharSequence pn = e.getPackageName();
+        if (pn != null && pn.length() > 0) curPkg = pn.toString();
+
         int dy = 0;
         if (Build.VERSION.SDK_INT >= 28) {
             try {
@@ -110,7 +122,20 @@ public class FeedGuardService extends AccessibilityService {
             } catch (Throwable ignored) {
             }
         }
-        if (dy == 0) return;                       // 很多 App 不填这个字段，交给通道 B
+        if (dy == 0) {
+            // 很多 App 根本不填位移量。退一步看"第一个可见项"的索引有没有跳变：
+            // RecyclerView 系会在事件里带 from/to index，翻一页就是 index 整体前进。
+            int from = -1, to = -1;
+            try {
+                from = e.getFromIndex();
+                to = e.getToIndex();
+            } catch (Throwable ignored) {
+            }
+            if (from >= 0 && to >= 0 && to - from >= 1) {
+                doFlip("列表索引 " + from + "→" + to);
+            }
+            return;
+        }
         if (Math.abs(dy) < screenH * FLIP_RATIO) return;   // 小位移=看评论，不算翻页
         doFlip("滚动 " + dy + "px");
     }
@@ -127,13 +152,18 @@ public class FeedGuardService extends AccessibilityService {
             changeWindowAt = now;
         }
 
-        if (curPkg == null) {
+        // 每次轮询都用当前活动窗口刷新包名。
+        // 只在 null 时读一次是不够的：一旦启动时读到的是桌面，而窗口事件又没带包名，
+        // curPkg 会永远错下去，导致每轮都判成"不在受管应用"并清零计数 ——
+        // 表现出来就是"有提示（来自滚动事件），但数字一直是 1/3"。
+        try {
             AccessibilityNodeInfo root0 = getRootInActiveWindow();
             if (root0 != null) {
                 CharSequence p = root0.getPackageName();
-                if (p != null) curPkg = p.toString();
+                if (p != null && p.length() > 0) curPkg = p.toString();
                 root0.recycle();
             }
+        } catch (Throwable ignored) {
         }
 
         boolean watched = Cfg.isWatched(this, curPkg);
@@ -174,10 +204,13 @@ public class FeedGuardService extends AccessibilityService {
             prevSigAt = now;
         }
 
+        lastSigSize = sig == null ? 0 : sig.size();
         publish("▶ " + Cfg.appLabel(curPkg)
                 + " · 翻页 " + SignalHub.flips() + "/" + Cfg.threshold(this)
-                + " · 指纹 " + (sig == null ? 0 : sig.size())
-                + " · 变化 " + changeRate + "/s");
+                + " · 指纹 " + lastSigSize
+                + " · 滚动事件 " + scrollEvents
+                + " · 变化 " + changeRate + "/s"
+                + " · 上次 " + lastWhy);
     }
 
     /** 记一次翻页，必要时锁机。 */
@@ -185,6 +218,7 @@ public class FeedGuardService extends AccessibilityService {
         long now = System.currentTimeMillis();
         if (now - lastFlipAt < FLIP_COOLDOWN_MS) return;
         lastFlipAt = now;
+        lastWhy = why;
 
         SignalHub.Verdict v = SignalHub.onFlip(now, Cfg.threshold(this), Cfg.chainBreakMs(this));
         Cfg.bumpSwipe(this);
@@ -234,7 +268,9 @@ public class FeedGuardService extends AccessibilityService {
         if (t == null) t = n.getContentDescription();
         if (t != null) {
             String s = t.toString().trim();
-            if (s.length() >= 2 && s.length() <= 40) set.add(s);
+            // 只收"像标题/文案"的文本。短词基本都是按钮（关注/点赞/收藏/分享），
+            // 翻页前后都不变，会把相似度垫高，导致翻页永远压不到阈值以下。
+            if (s.length() >= 5 && s.length() <= 60) set.add(s);
         }
         int cnt = n.getChildCount();
         for (int i = 0; i < cnt; i++) {
@@ -255,7 +291,7 @@ public class FeedGuardService extends AccessibilityService {
 
     private void publish(String s) {
         if (Cfg.diag(this)) {
-            DiagBus.publish(s + "\n" + curPkg);
+            DiagBus.publish(s + "\n包名: " + (curPkg == null ? "未识别" : curPkg));
         }
     }
 

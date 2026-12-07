@@ -35,13 +35,17 @@ public class SignalSim {
         return cur + 1;
     }
 
-    /** 复刻 FeedGuardService 通道 B 的判据，保证测试和线上一致。 */
+    /**
+     * 复刻 FeedGuardService 通道 B 的判据，保证测试和线上一致。
+     * 阈值 0.45 与线上 BIG_CHANGE_SIM 保持一致；采集层已经过滤掉长度 < 5 的 UI 短词，
+     * 所以这里的集合都当"长文本"处理。
+     */
     static boolean isFlip(Set<String> a, Set<String> b) {
         if (a == null || b == null || a.isEmpty() || b.isEmpty()) return false;
         double sim = SignalHub.jaccard(a, b);
         int diff = Math.abs(a.size() - b.size());
         int allow = Math.max(6, a.size() / 2);
-        return sim < 0.32 && diff <= allow;
+        return sim < 0.45 && diff <= allow;
     }
 
     public static void main(String[] args) {
@@ -120,6 +124,15 @@ public class SignalSim {
         Set<String> xhs2 = make("笔记B", 18);
         check("[12] 小红书双列整行推进 → 算翻页", isFlip(xhs1, xhs2),
                 "sim=" + String.format("%.2f", SignalHub.jaccard(xhs1, xhs2)));
+
+        // 同一个合集/剧场里的下一集：标题大半相似，只换集数和副标题。
+        // 放宽到 0.45 后仍然要能判出来，否则连播就看不出翻页。
+        Set<String> ep1 = make("某某剧场第1集", 12);
+        Set<String> ep2 = new HashSet<String>();
+        for (int i = 0; i < 9; i++) ep2.add("某某剧场第2集" + i);
+        ep2.addAll(make("某某剧场第1集", 3));           // 保留 3 条相同的栏目词
+        check("[13] 连播下一集（少量长词相同）→ 仍算翻页", isFlip(ep1, ep2),
+                "sim=" + String.format("%.2f", SignalHub.jaccard(ep1, ep2)));
 
         System.out.println("\n" + pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
