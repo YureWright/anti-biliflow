@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.qyr.bilifence">
+    package="com.qyr.novideofeed"
+    android:versionCode="1"
+    android:versionName="2.0.0">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="33" />
 
@@ -33,7 +35,7 @@
             android:exported="false"
             android:launchMode="singleInstance"
             android:showWhenLocked="true"
-            android:taskAffinity="com.qyr.bilifence.lock"
+            android:taskAffinity="com.qyr.novideofeed.lock"
             android:theme="@style/LockTheme" />
 
         <service

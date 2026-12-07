@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#FF08080A"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:paddingLeft="36dp"
+    android:paddingRight="36dp">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:letterSpacing="0.3"
+        android:text="STOP SCROLLING"
+        android:textColor="#FFFF4D4F"
+        android:textSize="11sp" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="18dp"
+        android:text="别刷了"
+        android:textColor="#FFFFFFFF"
+        android:textSize="44sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/tvSub"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:gravity="center"
+        android:lineSpacingExtra="4dp"
+        android:text="你连续上滑了 3 个视频流"
+        android:textColor="#B3FFFFFF"
+        android:textSize="15sp" />
+
+    <TextView
+        android:id="@+id/tvCountdown"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="42dp"
+        android:fontFamily="monospace"
+        android:letterSpacing="0.08"
+        android:text="05:00"
+        android:textColor="#FFFFFFFF"
+        android:textSize="64sp" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:text="时间到自动解锁"
+        android:textColor="#66FFFFFF"
+        android:textSize="12sp" />
+
+    <View
+        android:layout_width="60dp"
+        android:layout_height="2dp"
+        android:layout_marginTop="46dp"
+        android:background="#FFFF4D4F" />
+
+    <TextView
+        android:id="@+id/tvFoot"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="22dp"
+        android:gravity="center"
+        android:lineSpacingExtra="4dp"
+        android:text="今日第 1 次拦截"
+        android:textColor="#80FFFFFF"
+        android:textSize="12sp" />
+</LinearLayout>

@@ -28,7 +28,7 @@ public class MainActivity extends Activity {
     private TextView tvAccState, tvOverlayState, tvAdminState, tvBgState, tvStats, tvDiag;
     private Button btnAcc, btnOverlay, btnAdmin, btnBg, btnSave, btnTestLock, btnResetStat;
     private EditText etThreshold, etMinutes, etReset, etExclude, etForce;
-    private Switch swDiag, swWechat;
+    private Switch swDiag;
 
     private final Handler h = new Handler(Looper.getMainLooper());
     private final Runnable poll = new Runnable() {
@@ -70,7 +70,6 @@ public class MainActivity extends Activity {
         etExclude = (EditText) findViewById(R.id.etExclude);
         etForce = (EditText) findViewById(R.id.etForce);
         swDiag = (Switch) findViewById(R.id.swDiag);
-        swWechat = (Switch) findViewById(R.id.swWechat);
 
         loadPrefs();
 
@@ -170,17 +169,6 @@ public class MainActivity extends Activity {
             }
         });
 
-        swWechat.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                Cfg.sp(MainActivity.this).edit()
-                        .putBoolean("wechatEnabled", swWechat.isChecked()).apply();
-                Toast.makeText(MainActivity.this,
-                        swWechat.isChecked() ? "已开启微信视频号监控" : "已关闭微信视频号监控",
-                        Toast.LENGTH_SHORT).show();
-            }
-        });
-
         if (Build.VERSION.SDK_INT >= 33) {
             try {
                 requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 7);
@@ -228,7 +216,6 @@ public class MainActivity extends Activity {
         etExclude.setText(Cfg.excludeWords(this));
         etForce.setText(Cfg.forceWords(this));
         swDiag.setChecked(Cfg.diag(this));
-        swWechat.setChecked(Cfg.wechatEnabled(this));
     }
 
     private void savePrefs() {

@@ -1,5 +1,5 @@
-# 一键构建 BiliFence（不依赖 Android Studio / Gradle）
-# 用法：右键「使用 PowerShell 运行」，或在终端执行  pwsh -File build.ps1
+# 一键构建「拒绝视频流」v2.0（不依赖 Android Studio / Gradle）
+# 用法：pwsh -NoProfile -File build.ps1
 
 $ErrorActionPreference = 'Stop'
 
@@ -32,8 +32,8 @@ Write-Host "[3/7] aapt2 link 生成基础 APK 与 R.java" -ForegroundColor Cyan
     --java "$out\gen" `
     --min-sdk-version 26 `
     --target-sdk-version 33 `
-    --version-code 7 `
-    --version-name "1.7" `
+    --version-code 1 `
+    --version-name "2.0.0" `
     --auto-add-overlay
 if ($LASTEXITCODE -ne 0) { throw "aapt2 link 失败" }
 
@@ -71,7 +71,7 @@ if (-not (Test-Path "$proj\debug.keystore")) {
         -dname "CN=Android Debug,O=Android,C=US"
 }
 
-$apk = Join-Path $proj "BiliFence-v1.7.apk"
+$apk = Join-Path $proj "NoVideoFeed-v2.0.apk"
 & "$bt\apksigner.bat" sign --ks "$proj\debug.keystore" --ks-pass pass:android `
     --key-pass pass:android --ks-key-alias androiddebugkey `
     --min-sdk-version 26 --out $apk "$out\aligned.apk"

@@ -24,12 +24,10 @@ import java.util.List;
 public class FeedGuardService extends AccessibilityService {
 
     private static final String[] BILI_PKG = {"tv.danmaku.bili", "tv.danmaku.bilibilihd"};
-    private static final String WECHAT_PKG = "com.tencent.mm";
 
     private static final long POLL_MS = 450L;
     private static final long EVENT_THROTTLE_MS = 300L;
-    /** 锚点重叠率低于这个值，才认定换了视频。 */
-    private static final double SWITCH_OVERLAP = 0.5;
+    private static final double SWITCH_SIM = 0.5;
     private static final int MIN_ANCHORS = 2;
 
     /** 离开视频流后多久确认「真离开」。用于过滤页面切换时的一两帧误判。 */
@@ -53,8 +51,6 @@ public class FeedGuardService extends AccessibilityService {
     private long lastFeedSeenAt = 0L;
     /** 连续判定为视频流的帧数，用于过滤单帧误判。 */
     private int feedStreak = 0;
-    /** 当前前台平台：0=不关心，1=B站，2=微信视频号。 */
-    private int curPlatform = 0;
 
     private final Runnable pollTask = new Runnable() {
         @Override
@@ -64,10 +60,7 @@ public class FeedGuardService extends AccessibilityService {
                 tick(System.currentTimeMillis());
             } catch (Throwable ignored) {
             }
-            // 微信的界面树很大，不在视频流里时降低扫描频率省电
-            long delay = POLL_MS;
-            if (curPlatform == FeedDetector.P_WECHAT && !inFeed) delay = 800L;
-            if (polling) h.postDelayed(this, delay);
+            if (polling) h.postDelayed(this, POLL_MS);
         }
     };
 
@@ -133,11 +126,8 @@ public class FeedGuardService extends AccessibilityService {
         CharSequence pn = root.getPackageName();
         String pkg = pn == null ? "" : pn.toString();
 
-        int platform = platformOf(pkg);
-        curPlatform = platform;
-
-        if (platform == 0) {
-            // 退出 B 站 / 微信，或者微信但没开启视频号监控 = 明确离开，立刻清零
+        if (!isBili(pkg)) {
+            // 退出 B 站 = 明确离开，立刻清零
             if (count > 0) reset();
             if (inFeed) {
                 inFeed = false;
@@ -146,34 +136,19 @@ public class FeedGuardService extends AccessibilityService {
             return;
         }
 
-        evaluate(root, now, platform, pkg);
+        evaluate(root, now);
     }
 
-    /** 判断前台属于哪个受监控的平台。微信要先看开关。 */
-    private int platformOf(String pkg) {
-        for (String p : BILI_PKG) if (p.equals(pkg)) return FeedDetector.P_BILI;
-        if (WECHAT_PKG.equals(pkg) && Cfg.wechatEnabled(this)) return FeedDetector.P_WECHAT;
-        return 0;
-    }
-
-    private void evaluate(AccessibilityNodeInfo root, long now, int platform, String pkg) {
+    private void evaluate(AccessibilityNodeInfo root, long now) {
         DisplayMetrics dm = getResources().getDisplayMetrics();
-        FeedDetector.Result r = FeedDetector.evaluate(
-                root, dm.widthPixels, dm.heightPixels, this, now, platform);
+        FeedDetector.Result r = FeedDetector.evaluate(root, dm.widthPixels, dm.heightPixels, this, now);
 
         if (Cfg.diag(this)) {
+            String pkg = root.getPackageName() == null ? "" : root.getPackageName().toString();
             DiagBus.publish(r.debug
                     + "\n\n前台：" + pkg
                     + "\n计数：" + count + " / " + Cfg.threshold(this)
-                    + "\n轮询：" + POLL_MS + "ms");
-        } else {
-            // 不开诊断开关也留一条精简判据：出问题时用户只要回到 App 就能看到
-            // 「是视频流吗 / 多少分 / 有几个锚点」，足以定位是哪一步没走通。
-            DiagBus.publish((r.isFeed ? "▶ 视频流" : "— 非视频流")
-                    + " · " + r.score + " 分 · 锚点 " + r.anchors.size() + " 个"
-                    + "\n前台：" + pkg
-                    + "\n计数：" + count + " / " + Cfg.threshold(this)
-                    + "\n（想看逐项判据：打开下面的「实时判定」开关）");
+                    + "\n轮询间隔：" + POLL_MS + "ms");
         }
 
         // 停手太久 -> 归零（基准必须是「最后一次计数」）
@@ -217,8 +192,7 @@ public class FeedGuardService extends AccessibilityService {
             lastAnchors = r.anchors;
             if (count == 0) {
                 Cfg.bumpEnter(this);
-                String where = curPlatform == FeedDetector.P_WECHAT ? "微信视频号" : "B 站视频流";
-                Banner.show(this, "已进入 " + where + "，请做正事", 3200L);
+                Banner.show(this, "已进入 B 站视频流，请做正事", 3200L);
                 vibrate();
             }
             return;
@@ -232,12 +206,7 @@ public class FeedGuardService extends AccessibilityService {
         if (now - enterFeedAt < 900L) return;
         if (now - lastCountAt < 1100L) return;
 
-        double ov = FeedDetector.overlap(lastAnchors, r.anchors);
-        if (ov >= SWITCH_OVERLAP) {
-            // 还是同一个视频：同步一次锚点，避免集合滞后漂移造成后面误判
-            lastAnchors = r.anchors;
-            return;
-        }
+        if (FeedDetector.similarity(lastAnchors, r.anchors) >= SWITCH_SIM) return;
 
         lastAnchors = r.anchors;
         lastCountAt = now;
@@ -263,6 +232,11 @@ public class FeedGuardService extends AccessibilityService {
         lastAnchors = null;
         lastFeedSeenAt = 0L;
         feedStreak = 0;
+    }
+
+    private boolean isBili(String pkg) {
+        for (String p : BILI_PKG) if (p.equals(pkg)) return true;
+        return false;
     }
 
     private void vibrate() {

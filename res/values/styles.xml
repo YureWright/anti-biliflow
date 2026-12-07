@@ -2,7 +2,7 @@
     <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:colorPrimary">#FF14141A</item>
         <item name="android:colorPrimaryDark">#FF14141A</item>
-        <item name="android:colorAccent">#FFFB7299</item>
+        <item name="android:colorAccent">#FF6C5CE7</item>
         <item name="android:statusBarColor">#FF14141A</item>
         <item name="android:windowBackground">#FFF5F5F7</item>
     </style>

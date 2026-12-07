@@ -1,6 +1,6 @@
 <resources>
-    <string name="app_name">防刷屏 B站</string>
-    <string name="service_label">防刷屏 B站</string>
-    <string name="accessibility_desc">用于识别 B 站「推荐视频流」页面，在你连续上滑刷短视频时提醒并短暂锁机。不会读取、上传或记录任何个人信息。</string>
-    <string name="accessibility_summary">识别 B 站视频流，连续上滑超限后提醒/锁机</string>
+    <string name="app_name">拒绝视频流</string>
+    <string name="service_label">拒绝视频流</string>
+    <string name="accessibility_desc">用于判断你是否在「连续整屏翻页」刷视频流（B站、抖音、小红书、微信视频号）。只读取界面结构里的文字位置来判断有没有整屏换页，不读取输入内容，不上传、不保存任何个人信息。</string>
+    <string name="accessibility_summary">识别连续整屏翻页，超过次数后提醒并锁机</string>
 </resources>

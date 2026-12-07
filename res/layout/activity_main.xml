@@ -17,7 +17,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="防刷屏 · B站视频流"
+            android:text="拒绝视频流"
             android:textColor="#FF14141A"
             android:textSize="26sp"
             android:textStyle="bold" />
@@ -26,9 +26,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="只盯「全屏推荐流」，普通看视频、看评论、看动态一律不管。"
+            android:text="不管你在哪家 App，只盯「连续整屏翻页」这个动作。认真看一部视频、翻评论、查资料，都不管。"
             android:textColor="#FF6B6B78"
-            android:textSize="13sp" />
+            android:textSize="13sp"
+            android:lineSpacingExtra="3dp" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -110,7 +111,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="悬浮窗（用来弹提醒和锁屏）"
+                        android:text="悬浮窗（弹提醒、盖锁屏）"
                         android:textColor="#FF14141A"
                         android:textSize="15sp" />
 
@@ -158,7 +159,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="设备管理员（想要「直接熄屏」必须开）"
+                        android:text="设备管理员（到点直接熄屏）"
                         android:textColor="#FF14141A"
                         android:textSize="15sp" />
 
@@ -206,7 +207,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="后台保活 + 允许后台弹出界面"
+                        android:text="后台保活"
                         android:textColor="#FF14141A"
                         android:textSize="15sp" />
 
@@ -215,7 +216,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="未设置 · 系统可能杀掉轮询导致识别变慢"
+                        android:text="未设置 · 服务被杀会停止识别"
                         android:textColor="#FFFF4D4F"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -237,7 +238,137 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="② 规则参数"
+            android:text="② 管哪些 App"
+            style="@style/SectionTitle" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/card_bg"
+            android:orientation="vertical"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:paddingTop="12dp"
+                android:paddingBottom="12dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="B站"
+                    android:textColor="#FF14141A"
+                    android:textSize="15sp" />
+
+                <Switch
+                    android:id="@+id/swBili"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#11000000" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:paddingTop="12dp"
+                android:paddingBottom="12dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="抖音"
+                    android:textColor="#FF14141A"
+                    android:textSize="15sp" />
+
+                <Switch
+                    android:id="@+id/swDouyin"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#11000000" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:paddingTop="12dp"
+                android:paddingBottom="12dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="小红书"
+                    android:textColor="#FF14141A"
+                    android:textSize="15sp" />
+
+                <Switch
+                    android:id="@+id/swXhs"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#11000000" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:paddingTop="12dp"
+                android:paddingBottom="12dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="微信视频号"
+                        android:textColor="#FF14141A"
+                        android:textSize="15sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="只数翻页动作，不读任何聊天内容"
+                        android:textColor="#FF9A9AA6"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <Switch
+                    android:id="@+id/swWechat"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="③ 规则"
             style="@style/SectionTitle" />
 
         <LinearLayout
@@ -257,51 +388,11 @@
                 android:paddingTop="14dp"
                 android:paddingBottom="14dp">
 
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="同时监控微信视频号"
-                        android:textColor="#FF14141A"
-                        android:textSize="15sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="开启后微信视频号也计入。注意：微信里会更耗电"
-                        android:textColor="#FF9A9AA6"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
-                <Switch
-                    android:id="@+id/swWechat"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" />
-            </LinearLayout>
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:background="#11000000" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:paddingTop="14dp"
-                android:paddingBottom="14dp">
-
                 <TextView
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="连续上滑几个视频就锁机"
+                    android:text="连续整屏翻页几次就锁"
                     android:textColor="#FF14141A"
                     android:textSize="15sp" />
 
@@ -361,77 +452,39 @@
                 android:paddingTop="14dp"
                 android:paddingBottom="14dp">
 
-                <TextView
+                <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="停手多久算「重新开始」（秒）"
-                    android:textColor="#FF14141A"
-                    android:textSize="15sp" />
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="两页间隔超过几秒就算「在认真看」"
+                        android:textColor="#FF14141A"
+                        android:textSize="15sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="超过这个间隔，计数清零重来，避免误伤"
+                        android:textColor="#FF9A9AA6"
+                        android:textSize="11sp" />
+                </LinearLayout>
 
                 <EditText
-                    android:id="@+id/etReset"
-                    android:layout_width="72dp"
+                    android:id="@+id/etGap"
+                    android:layout_width="64dp"
                     android:layout_height="42dp"
                     android:background="#11000000"
                     android:gravity="center"
                     android:inputType="number"
-                    android:text="180"
+                    android:text="8"
                     android:textColor="#FF14141A"
                     android:textSize="15sp" />
             </LinearLayout>
-        </LinearLayout>
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="③ 判定微调（进阶，一般不用动）"
-            style="@style/SectionTitle" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="@drawable/card_bg"
-            android:orientation="vertical"
-            android:padding="16dp">
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="「排除词」：页面上出现任意一个，就判定为「不是视频流」。用竖线分隔。"
-                android:textColor="#FF6B6B78"
-                android:textSize="12sp" />
-
-            <EditText
-                android:id="@+id/etExclude"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="#11000000"
-                android:minLines="2"
-                android:padding="10dp"
-                android:textColor="#FF14141A"
-                android:textSize="13sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:text="「强判词」：出现任意一个就直接认定是视频流。留空则由内置规则判断。"
-                android:textColor="#FF6B6B78"
-                android:textSize="12sp" />
-
-            <EditText
-                android:id="@+id/etForce"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="#11000000"
-                android:hint="例如：上滑查看下一个视频"
-                android:minLines="1"
-                android:padding="10dp"
-                android:textColor="#FF14141A"
-                android:textSize="13sp" />
         </LinearLayout>
 
         <TextView
@@ -456,7 +509,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="实时判定（打开后去 B 站刷，回来看这行）"
+                    android:text="实时判定（刷的时候切回来看这行）"
                     android:textColor="#FF14141A"
                     android:textSize="15sp" />
 
@@ -474,7 +527,8 @@
                 android:fontFamily="monospace"
                 android:text="等待中…"
                 android:textColor="#FF2B2B33"
-                android:textSize="12sp" />
+                android:textSize="12sp"
+                android:lineSpacingExtra="3dp" />
         </LinearLayout>
 
         <Button
@@ -534,7 +588,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
-            android:text="提示：安卓没有官方接口能判断「你在刷信息流」，本应用靠读取界面控件特征来判断。如果误判/漏判，打开「实时判定」截图发我，或直接改上面的排除词。"
+            android:text="原理：安卓没有「用户在刷信息流」这种接口，所以不看页面长什么样，只看一次滑动有没有把整屏内容换掉。整屏翻页 = 刷流；小位移滚动 = 看评论/找东西。所以换 App、改版都打不穿。"
             android:textColor="#FF9A9AA6"
             android:textSize="12sp"
             android:lineSpacingExtra="3dp" />

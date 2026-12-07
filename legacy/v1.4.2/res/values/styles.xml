@@ -1,0 +1,25 @@
+<resources>
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">#FF14141A</item>
+        <item name="android:colorPrimaryDark">#FF14141A</item>
+        <item name="android:colorAccent">#FFFB7299</item>
+        <item name="android:statusBarColor">#FF14141A</item>
+        <item name="android:windowBackground">#FFF5F5F7</item>
+    </style>
+
+    <style name="LockTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF08080A</item>
+        <item name="android:colorAccent">#FFFF4D4F</item>
+        <item name="android:statusBarColor">#FF08080A</item>
+        <item name="android:navigationBarColor">#FF08080A</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+
+    <style name="SectionTitle">
+        <item name="android:textSize">13sp</item>
+        <item name="android:textColor">#FF8A8A99</item>
+        <item name="android:letterSpacing">0.06</item>
+        <item name="android:paddingBottom">8dp</item>
+        <item name="android:paddingTop">22dp</item>
+    </style>
+</resources>
