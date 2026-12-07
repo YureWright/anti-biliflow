@@ -1,9 +1,12 @@
 package com.qyr.novideofeed;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.graphics.Bitmap;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.Display;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
@@ -13,32 +16,29 @@ import java.util.Set;
 /**
  * 唯一的核心服务。
  *
- * 两条通道同时盯「整屏翻页」：
- *   A. 滚动事件：|scrollDeltaY| 达到 55% 屏高，直接算一页
- *   B. 内容指纹：每 400ms 采一次整屏文本，若「几乎全换」且「数量没暴涨」，
- *      算一页。用来兜住那些不发滚动事件的 App（微信自研渲染最典型）
+ * 三条通道盯「整屏翻页」，按优先级：
+ *   P. 像素通道（API 30+）：无障碍服务自带 takeScreenshot()，不额外弹授权。
+ *      整屏帧差上升沿 = 翻页。这是唯一能吃到视频画面的通道，
+ *      也是唯一对微信视频号有效的通道。
+ *   A. 滚动事件：|scrollDeltaY| 达到 55% 屏高，或列表索引跳变。
+ *   B. 文本指纹：整屏文本相似度暴跌。短视频流里基本读不到文本，
+ *      这条只作为低版本/截图失败时的兜底。
  *
- * 判断"是不是刷"交给 SignalHub；本类只负责采信号和动手锁机。
+ * 三条通道共享 doFlip 的冷却，同一次翻页不会重复计数。
  */
 public class FeedGuardService extends AccessibilityService {
 
-    /** 轮询间隔。事件只当加速器，主要靠主动扫描，否则会"切出去再切回来才认得出"。 */
     private static final long POLL_MS = 400L;
-
-    /** 两次翻页之间的最小间隔，防止 A/B 两通道把同一次翻页记两遍。 */
+    private static final long SHOT_MS = 150L;
     private static final long FLIP_COOLDOWN_MS = 1000L;
 
-    /**
-     * 整屏文本相似度低于此值，认为整屏被换掉了。
-     * 只统计长度 ≥ 5 的文本（标题、文案），UI 短词（关注/点赞/收藏/分享）被排除，
-     * 否则固定 UI 词会把相似度顶到 0.33~0.4，永远压不到阈值以下。
-     */
     private static final double BIG_CHANGE_SIM = 0.45;
-
-    /** 翻页要求：整屏位移达到屏高的这个比例。 */
     private static final double FLIP_RATIO = 0.55;
 
+    private static final int PW = 64, PH = 112;
+
     private final Handler h = new Handler(Looper.getMainLooper());
+    private final PixelFlipDetector pixel = new PixelFlipDetector(PW, PH);
 
     private String curPkg;
     private long lastFlipAt = 0L;
@@ -52,10 +52,12 @@ public class FeedGuardService extends AccessibilityService {
     private int changeRate = 0;
 
     private int scrollEvents = 0;
-    private int lastSigSize = 0;
+    private int shotOk = 0;
+    private int shotFail = 0;
     private String lastWhy = "-";
 
     private int screenH = 1920;
+    private boolean shooting = false;
 
     private final Runnable poll = new Runnable() {
         @Override
@@ -68,14 +70,51 @@ public class FeedGuardService extends AccessibilityService {
         }
     };
 
+    private final Runnable shooter = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                if (canShoot()) captureOnce();
+            } catch (Throwable ignored) {
+            }
+            h.postDelayed(this, SHOT_MS);
+        }
+    };
+
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
         screenH = Math.max(1, getResources().getDisplayMetrics().heightPixels);
         DiagBus.heartbeat();
         DiagBus.publish("服务已启动，等待目标应用…");
+
+        // API 30-32 上 takeScreenshot 的 capability 只能通过 @hide 的 setCapabilities 设置；
+        // API 33+ 已由 xml 的 android:canTakeScreenshot="true" 声明。反射失败就静默兜底。
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                AccessibilityServiceInfo info = getServiceInfo();
+                int cap = info.getCapabilities()
+                        | AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT;
+                java.lang.reflect.Method m =
+                        AccessibilityServiceInfo.class.getDeclaredMethod("setCapabilities", int.class);
+                m.setAccessible(true);
+                m.invoke(info, cap);
+                setServiceInfo(info);
+            } catch (Throwable ignored) {
+            }
+        }
+
         h.removeCallbacks(poll);
+        h.removeCallbacks(shooter);
         h.post(poll);
+        h.post(shooter);
+    }
+
+    private boolean canShoot() {
+        return Build.VERSION.SDK_INT >= 30
+                && !LockManager.isLocked(this)
+                && Cfg.isWatched(this, curPkg)
+                && !shooting;
     }
 
     @Override
@@ -87,14 +126,17 @@ public class FeedGuardService extends AccessibilityService {
         CharSequence pn = e.getPackageName();
         String pkg = pn == null ? null : pn.toString();
 
-        // 包名切换：离开受管应用立刻清零
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            // 任何窗口/页面切换都重置基准：进入新页面的第一帧只存不比较。
+            // 否则「从聊天列表进视频号」会被当成一次整屏翻页。
             if (pkg != null && !pkg.equals(curPkg)) {
                 curPkg = pkg;
-                if (!Cfg.isWatched(this, pkg)) {
-                    SignalHub.reset();
-                }
             }
+            if (!Cfg.isWatched(this, pkg)) {
+                SignalHub.reset();
+            }
+            pixel.reset();
+            prevSig = null;
             return;
         }
 
@@ -123,8 +165,6 @@ public class FeedGuardService extends AccessibilityService {
             }
         }
         if (dy == 0) {
-            // 很多 App 根本不填位移量。退一步看"第一个可见项"的索引有没有跳变：
-            // RecyclerView 系会在事件里带 from/to index，翻一页就是 index 整体前进。
             int from = -1, to = -1;
             try {
                 from = e.getFromIndex();
@@ -136,26 +176,21 @@ public class FeedGuardService extends AccessibilityService {
             }
             return;
         }
-        if (Math.abs(dy) < screenH * FLIP_RATIO) return;   // 小位移=看评论，不算翻页
+        if (Math.abs(dy) < screenH * FLIP_RATIO) return;
         doFlip("滚动 " + dy + "px");
     }
 
-    /** 通道 B：整屏指纹是否被换掉。 */
+    /** 通道 B：整屏文本指纹（低版本/截图失败时的兜底）。 */
     private void tick() {
         DiagBus.heartbeat();
         long now = System.currentTimeMillis();
 
-        // 内容变化速率（每 3 秒算一次）
         if (now - changeWindowAt >= 3000L) {
             changeRate = changeEvents * 1000 / Math.max(1, (int) (now - changeWindowAt));
             changeEvents = 0;
             changeWindowAt = now;
         }
 
-        // 每次轮询都用当前活动窗口刷新包名。
-        // 只在 null 时读一次是不够的：一旦启动时读到的是桌面，而窗口事件又没带包名，
-        // curPkg 会永远错下去，导致每轮都判成"不在受管应用"并清零计数 ——
-        // 表现出来就是"有提示（来自滚动事件），但数字一直是 1/3"。
         try {
             AccessibilityNodeInfo root0 = getRootInActiveWindow();
             if (root0 != null) {
@@ -175,7 +210,6 @@ public class FeedGuardService extends AccessibilityService {
             return;
         }
 
-        // 串超时清零（这就是"退出视频流计数清零"的机制）
         if (SignalHub.expire(now, Cfg.chainBreakMs(this))) {
             prevSig = null;
         }
@@ -193,7 +227,6 @@ public class FeedGuardService extends AccessibilityService {
                 double sim = SignalHub.jaccard(prevSig, sig);
                 int diff = Math.abs(sig.size() - prevSig.size());
                 int allowDiff = Math.max(6, prevSig.size() / 2);
-                // 相似度崩了、而且不是"突然多出一大堆文本"（那是打开了评论区/弹幕面板），才算换页
                 if (sim < BIG_CHANGE_SIM && diff <= allowDiff) {
                     doFlip("整屏换页 sim=" + String.format("%.2f", sim));
                 }
@@ -204,13 +237,76 @@ public class FeedGuardService extends AccessibilityService {
             prevSigAt = now;
         }
 
-        lastSigSize = sig == null ? 0 : sig.size();
         publish("▶ " + Cfg.appLabel(curPkg)
                 + " · 翻页 " + SignalHub.flips() + "/" + Cfg.threshold(this)
-                + " · 指纹 " + lastSigSize
-                + " · 滚动事件 " + scrollEvents
-                + " · 变化 " + changeRate + "/s"
+                + " · 指纹 " + (sig == null ? 0 : sig.size())
+                + " · 滚动 " + scrollEvents
+                + " · 帧差 " + String.format("%.2f", pixel.lastDiff())
+                + " · 截图 " + shotOk + "/" + shotFail
                 + " · 上次 " + lastWhy);
+    }
+
+    /** 通道 P：截屏 + 像素翻页检测。 */
+    private void captureOnce() {
+        shooting = true;
+        try {
+            takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(),
+                    new TakeScreenshotCallback() {
+                        @Override
+                        public void onSuccess(ScreenshotResult result) {
+                            Bitmap bmp = null;
+                            try {
+                                bmp = Bitmap.wrapHardwareBuffer(
+                                        result.getHardwareBuffer(), result.getColorSpace());
+                                if (bmp != null) {
+                                    Bitmap small = Bitmap.createScaledBitmap(bmp, PW, PH, true);
+                                    byte[] gray = toGray(small);
+                                    small.recycle();
+                                    shotOk++;
+                                    if (pixel.onFrame(gray, System.currentTimeMillis())) {
+                                        doFlip("像素翻页");
+                                    }
+                                }
+                            } catch (Throwable ignored) {
+                                shotFail++;
+                            } finally {
+                                if (bmp != null) {
+                                    try {
+                                        bmp.recycle();
+                                    } catch (Throwable ignored) {
+                                    }
+                                }
+                                try {
+                                    result.getHardwareBuffer().close();
+                                } catch (Throwable ignored) {
+                                }
+                                shooting = false;
+                            }
+                        }
+
+                        @Override
+                        public void onFailure(int errorCode) {
+                            shotFail++;
+                            shooting = false;
+                        }
+                    });
+        } catch (Throwable ignored) {
+            shotFail++;
+            shooting = false;
+        }
+    }
+
+    private byte[] toGray(Bitmap bmp) {
+        int w = bmp.getWidth(), hgt = bmp.getHeight();
+        int[] px = new int[w * hgt];
+        bmp.getPixels(px, 0, w, 0, 0, w, hgt);
+        byte[] gray = new byte[px.length];
+        for (int i = 0; i < px.length; i++) {
+            int c = px[i];
+            int r = (c >> 16) & 0xff, g = (c >> 8) & 0xff, b = c & 0xff;
+            gray[i] = (byte) ((r * 77 + g * 150 + b * 29) >> 8);
+        }
+        return gray;
     }
 
     /** 记一次翻页，必要时锁机。 */
@@ -234,7 +330,6 @@ public class FeedGuardService extends AccessibilityService {
             return;
         }
 
-        // 第一次翻页就提示：进了流就应该知道自己在流里
         if (now - lastBannerAt > 800L) {
             lastBannerAt = now;
             Banner.show(this, label + " · 你在视频流里 " + v.flips + "/" + Cfg.threshold(this), 1600L);
@@ -242,7 +337,6 @@ public class FeedGuardService extends AccessibilityService {
         DiagBus.publish("▶ " + label + " · " + v.flips + "/" + Cfg.threshold(this) + " · " + why);
     }
 
-    /** 采一屏文本指纹。 */
     private Set<String> snapshot() {
         AccessibilityNodeInfo root = null;
         try {
@@ -268,8 +362,6 @@ public class FeedGuardService extends AccessibilityService {
         if (t == null) t = n.getContentDescription();
         if (t != null) {
             String s = t.toString().trim();
-            // 只收"像标题/文案"的文本。短词基本都是按钮（关注/点赞/收藏/分享），
-            // 翻页前后都不变，会把相似度垫高，导致翻页永远压不到阈值以下。
             if (s.length() >= 5 && s.length() <= 60) set.add(s);
         }
         int cnt = n.getChildCount();
@@ -303,6 +395,7 @@ public class FeedGuardService extends AccessibilityService {
     @Override
     public void onDestroy() {
         h.removeCallbacks(poll);
+        h.removeCallbacks(shooter);
         super.onDestroy();
     }
 }
